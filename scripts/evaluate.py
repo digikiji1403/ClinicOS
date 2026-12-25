@@ -18,6 +18,7 @@ def evaluate(model, records):
     category_totals = defaultdict(lambda: defaultdict(int))
     failures = []
     durations = []
+    argument_field_totals = defaultdict(lambda: {"correct": 0, "total": 0})
 
     for record in records:
         user_text = record["messages"][-1]["content"]
@@ -38,6 +39,13 @@ def evaluate(model, records):
             }
             failures.append({"id": record["id"], "error": str(exc)})
         durations.append(time.perf_counter() - started)
+
+        expected_arguments = expected.get("arguments", {})
+        predicted_arguments = predicted.get("arguments", {})
+        for field in set(expected_arguments) | set(predicted_arguments):
+            field_correct = predicted_arguments.get(field) == expected_arguments.get(field)
+            argument_field_totals[field]["correct"] += int(field_correct)
+            argument_field_totals[field]["total"] += 1
 
         category = record["category"]
         checks = {
@@ -67,6 +75,14 @@ def evaluate(model, records):
         "all_fields_exact_accuracy": totals["all_fields_correct"] / count if count else 0,
         "mean_latency_seconds": sum(durations) / len(durations) if durations else 0,
         "failures": failures,
+        "argument_field_accuracy": {
+            field: {
+                "correct": values["correct"],
+                "total": values["total"],
+                "accuracy": values["correct"] / values["total"] if values["total"] else 0,
+            }
+            for field, values in argument_field_totals.items()
+        },
         "by_category": {},
     }
     for category, values in category_totals.items():
@@ -88,14 +104,16 @@ def main():
     parser.add_argument("--data", type=Path, default=Path("data/generated/test.jsonl"))
     parser.add_argument("--output", type=Path, default=Path("runs/baseline/metrics.json"))
     parser.add_argument("--model", default=None)
+    parser.add_argument("--adapter", default=None)
     args = parser.parse_args()
 
     records = load_records(args.data)
     if not records:
         raise SystemExit(f"No evaluation records found in {args.data}")
-    model = LocalHuggingFaceModel(args.model)
+    model = LocalHuggingFaceModel(args.model, adapter_path=args.adapter)
     results = evaluate(model, records)
     results["model_id"] = model.model_id
+    results["adapter_path"] = args.adapter
     results["dataset_file"] = str(args.data)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(results, indent=2), encoding="utf-8")
