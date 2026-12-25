@@ -1,7 +1,7 @@
 # ClinicOS — Fine-Tuning Project Context
 
 **Status:** Living project specification  
-**Version:** 0.1  
+**Version:** 0.2  
 **Last updated:** 2026-12-25
 
 This document is the source of truth for the project's fine-tuning objective, data policy, training plan, and evaluation. If implementation decisions conflict with this document, update this document deliberately before changing the implementation.
@@ -280,14 +280,19 @@ The UI must clearly distinguish actual measured training/evaluation results from
 
 No paid API or hosted GPU dependency is assumed. Local training feasibility depends on the user's actual hardware; free notebook/compute options may be evaluated if local VRAM is insufficient.
 
-## 11. Open decisions (must be resolved before training)
+## 11. Hardware and open decisions
 
-1. GPU model and VRAM / available compute.
-2. Exact base checkpoint and parameter size.
-3. Training environment (local Windows/WSL, Linux, or free hosted notebook).
-4. Exact chat template and output serialization.
-5. Final tool schemas and required/optional fields.
-6. Whether the first demo uses only English or includes Hinglish from v1.
+Hardware confirmed: NVIDIA GeForce RTX 4060 with 8 GB VRAM and 16 GB system RAM.
+
+Current inference checkpoint candidate: `Qwen/Qwen2.5-1.5B-Instruct`. It is a starting candidate, not a final benchmarked selection. The model is loaded lazily through Transformers and can be overridden with `CLINICOS_MODEL_ID`.
+
+Remaining decisions before training:
+1. Training environment (local Windows/WSL, Linux, or free hosted notebook).
+2. Exact PyTorch/CUDA build and whether the selected environment supports the required quantization stack.
+3. Exact chat template and training serialization.
+4. Whether the first demo remains English-only or includes Hinglish from v1.
+
+The initial model adapter and synthetic dataset generator are implemented, but no model evaluation or fine-tuning run has been completed.
 
 Until hardware is known, model size and training hyperparameters remain intentionally provisional.
 
