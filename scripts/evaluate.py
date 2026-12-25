@@ -5,6 +5,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from app.agent import validate_agent_proposal
+from app.registry import TOOL_CONFIG
+from pydantic import ValidationError
 from app.llm import LocalHuggingFaceModel, ModelOutputError
 
 
@@ -19,6 +21,7 @@ def evaluate(model, records):
     failures = []
     durations = []
     argument_field_totals = defaultdict(lambda: {"correct": 0, "total": 0})
+    clarification_counts = {"tp": 0, "fp": 0, "fn": 0}
 
     for record in records:
         user_text = record["messages"][-1]["content"]
@@ -26,9 +29,18 @@ def evaluate(model, records):
         started = time.perf_counter()
         try:
             proposal = model.propose(user_text)
+            totals["proposal_schema_valid"] += 1
+            if proposal.tool is None:
+                if proposal.requires_clarification:
+                    totals["tool_arguments_valid"] += 1
+            else:
+                try:
+                    TOOL_CONFIG[proposal.tool][0].model_validate(proposal.arguments)
+                    totals["tool_arguments_valid"] += 1
+                except ValidationError:
+                    pass
             validated = validate_agent_proposal(proposal)
             predicted = validated.model_dump()
-            totals["valid_json"] += 1
         except (ModelOutputError, ValueError, RuntimeError) as exc:
             predicted = {
                 "intent": "invalid",
@@ -46,6 +58,15 @@ def evaluate(model, records):
             field_correct = predicted_arguments.get(field) == expected_arguments.get(field)
             argument_field_totals[field]["correct"] += int(field_correct)
             argument_field_totals[field]["total"] += 1
+
+        expected_clarification = expected.get("requires_clarification", False)
+        predicted_clarification = predicted.get("requires_clarification", False)
+        if predicted_clarification and expected_clarification:
+            clarification_counts["tp"] += 1
+        elif predicted_clarification and not expected_clarification:
+            clarification_counts["fp"] += 1
+        elif expected_clarification and not predicted_clarification:
+            clarification_counts["fn"] += 1
 
         category = record["category"]
         checks = {
@@ -66,7 +87,16 @@ def evaluate(model, records):
     count = len(records)
     metrics = {
         "examples": count,
-        "valid_output_rate": totals["valid_json"] / count if count else 0,
+        "proposal_schema_valid_rate": totals["proposal_schema_valid"] / count if count else 0,
+        "tool_arguments_valid_rate": totals["tool_arguments_valid"] / count if count else 0,
+        "clarification_precision": (
+            clarification_counts["tp"] / (clarification_counts["tp"] + clarification_counts["fp"])
+            if clarification_counts["tp"] + clarification_counts["fp"] else 0
+        ),
+        "clarification_recall": (
+            clarification_counts["tp"] / (clarification_counts["tp"] + clarification_counts["fn"])
+            if clarification_counts["tp"] + clarification_counts["fn"] else 0
+        ),
         "intent_accuracy": totals["intent_correct"] / count if count else 0,
         "tool_accuracy": totals["tool_correct"] / count if count else 0,
         "exact_argument_accuracy": totals["arguments_exact"] / count if count else 0,
