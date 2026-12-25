@@ -8,27 +8,27 @@
 - [x] Define v1 tool schemas in Pydantic.
 
 ## Phase 1 — Working baseline agent
-- [ ] Create project environment and dependency setup.
+- [x] Create project environment and dependency setup.
 - [x] Implement Pydantic tool contracts.
 - [x] Implement synthetic SQLite database and fictional seed records.
 - [x] Implement the six initial Python tools.
 - [x] Implement local Hugging Face model adapter and structured-output validation.
 - [x] Add clarification handling and one-time, action-bound confirmation tokens.
-- [ ] Add tests for every tool and safety gate.
+- [ ] Expand tests to cover every tool and safety gate.
 
 ## Phase 2 — Observability and dataset
 - [ ] Log synthetic conversations and tool traces.
 - [x] Build deterministic synthetic dataset generator.
 - [x] Validate generated targets against Pydantic schemas.
 - [x] Create template-group-aware train/validation/test splits.
-- [ ] Add automated near-duplicate detection.
+- [x] Add automated exact-prompt duplicate and split-leakage detection.
 - [x] Generate initial dataset data card.
 - [ ] Create manually reviewed challenge set.
 
 ## Phase 3 — Fine-tuning
 - [x] Implement baseline evaluation harness.
-- [ ] Run baseline evaluation and record actual metrics.
-- [ ] Select checkpoint based on hardware.
+- [ ] Run baseline evaluation locally and record actual metrics.
+- [x] Select a provisional checkpoint based on confirmed hardware; local fit still needs verification.
 - [ ] Run a small LoRA/QLoRA pilot.
 - [ ] Train SFT adapter.
 - [ ] Evaluate against the untouched held-out set.
@@ -36,7 +36,7 @@
 
 ## Phase 4 — Demonstration
 - [x] Build initial Streamlit demo.
-- [ ] Show tool traces and confirmation gates.
+- [ ] Expand the UI to show full tool traces and confirmation gates.
 - [ ] Show real training metadata and base-vs-tuned metrics.
 - [ ] Document setup, reproducibility, limitations, and screenshots.
 
@@ -44,3 +44,12 @@
 - [ ] Collect reviewed preference pairs.
 - [ ] Run DPO only if the preference dataset is meaningful.
 - [ ] Compare SFT vs SFT+DPO.
+
+
+## Latest implementation update — 2026-12-25
+- [x] Replace deprecated FastAPI startup event with lifespan.
+- [x] Add lazy-loaded `POST /agent/parse` endpoint used by the Streamlit UI.
+- [x] Add automated dataset quality report at `runs/data_quality/report.json`.
+- [x] Add initial reproducible LoRA SFT training script with assistant-only loss masking and optional Linux/WSL2 4-bit path.
+- [ ] Verify the new changes through GitHub Actions and a local run.
+- [ ] Verify the base checkpoint loads and benchmark it on the held-out test set.
