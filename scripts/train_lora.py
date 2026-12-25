@@ -152,7 +152,7 @@ def main():
         per_device_train_batch_size=args.batch_size,
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=args.gradient_accumulation,
-        evaluation_strategy="epoch",
+        eval_strategy="epoch",
         save_strategy="epoch",
         logging_steps=5,
         fp16=torch.cuda.is_available() and not args.load_in_4bit,
