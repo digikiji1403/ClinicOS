@@ -1,0 +1,7 @@
+# Install the PyTorch build matching your CUDA/Windows environment separately:
+# https://pytorch.org/get-started/locally/
+transformers>=4.45,<6
+accelerate>=1.0,<2
+datasets>=3,<5
+peft>=0.13,<1
+trl>=0.12,<1
