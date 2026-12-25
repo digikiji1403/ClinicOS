@@ -27,3 +27,7 @@ data/private/
 Thumbs.db
 .vscode/
 .idea/
+
+# Generated data and experiment outputs
+data/generated/
+runs/
