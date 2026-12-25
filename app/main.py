@@ -1,8 +1,9 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import ValidationError
 
 from app.database import init_db
 from app.schemas import (
+    AgentMessageRequest,
     AgentProposal,
     CancelAppointmentArgs,
     CheckAvailabilityArgs,
@@ -112,3 +113,24 @@ def execute_tool(request: ToolExecutionRequest):
         return ToolExecutionResponse(status="success", tool=request.tool, result=result)
     except (ValidationError, ToolError) as exc:
         return ToolExecutionResponse(status="error", tool=request.tool, message=str(exc))
+
+
+_agent_model = None
+
+
+@app.post("/agent/parse", response_model=AgentProposal)
+def parse_agent_message(request: AgentMessageRequest):
+    """Ask the local instruct model for a proposal; never executes the proposal."""
+    global _agent_model
+    from app.agent import validate_agent_proposal
+    from app.llm import LocalHuggingFaceModel, ModelOutputError
+
+    if _agent_model is None:
+        _agent_model = LocalHuggingFaceModel()
+    try:
+        proposal = _agent_model.propose(request.message)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ModelOutputError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return validate_agent_proposal(proposal)
