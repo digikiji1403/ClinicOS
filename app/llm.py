@@ -40,7 +40,7 @@ class LocalHuggingFaceModel:
 
     def __init__(self, model_id: str | None = None, adapter_path: str | None = None):
         self.model_id = model_id or os.getenv(
-            "CLINICOS_MODEL_ID", "Qwen/Qwen2.5-1.5B-Instruct"
+            "CLINICOS_MODEL_ID", "Qwen/Qwen3-1.7B"
         )
         self.adapter_path = adapter_path
         self._model = None
@@ -102,7 +102,7 @@ class LocalHuggingFaceModel:
             {"role": "user", "content": user_message},
         ]
         prompt = self._tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True
+            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
         )
         inputs = self._tokenizer(prompt, return_tensors="pt")
         input_device = self._model.get_input_embeddings().weight.device
