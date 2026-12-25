@@ -1,5 +1,4 @@
 import argparse
-import hashlib
 import json
 from collections import Counter
 from datetime import date, time
