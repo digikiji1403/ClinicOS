@@ -23,7 +23,7 @@ CATEGORY_TO_TOOL = {
 
 
 def normalize_prompt(value: str) -> str:
-    return re.sub(r"\\s+", " ", value.casefold()).strip()
+    return re.sub(r"\s+", " ", value.casefold()).strip()
 
 
 def validate_dataset(directory: Path) -> dict:
@@ -32,6 +32,7 @@ def validate_dataset(directory: Path) -> dict:
     records_by_split = {}
     group_to_split = {}
     prompt_to_splits = defaultdict(set)
+    prompt_counts = Counter()
     all_ids = set()
     category_counts = Counter()
     group_counts = Counter()
@@ -79,7 +80,9 @@ def validate_dataset(directory: Path) -> dict:
             if len(user_messages) != 1 or not user_messages[0].get("content", "").strip():
                 errors.append(f"{record_id}: expected exactly one non-empty user message")
             else:
-                prompt_to_splits[normalize_prompt(user_messages[0]["content"])].add(split)
+                normalized_prompt = normalize_prompt(user_messages[0]["content"])
+                prompt_to_splits[normalized_prompt].add(split)
+                prompt_counts[normalized_prompt] += 1
             try:
                 proposal = AgentProposal.model_validate(record.get("target"))
                 if category == "clarification":
@@ -102,9 +105,12 @@ def validate_dataset(directory: Path) -> dict:
                 errors.append(f"{record_id}: invalid target: {exc}")
         records_by_split[split] = records
 
-    duplicates = [prompt for prompt, splits in prompt_to_splits.items() if len(splits) > 1]
-    if duplicates:
-        errors.append(f"{len(duplicates)} normalized prompts appear across multiple splits")
+    cross_split_duplicates = [prompt for prompt, splits in prompt_to_splits.items() if len(splits) > 1]
+    duplicate_prompts = [prompt for prompt, count in prompt_counts.items() if count > 1]
+    if cross_split_duplicates:
+        errors.append(f"{len(cross_split_duplicates)} normalized prompts appear across multiple splits")
+    if duplicate_prompts:
+        errors.append(f"{len(duplicate_prompts)} normalized prompts are duplicated in the dataset")
     if not records_by_split.get("train"):
         errors.append("Training split is empty")
     if not records_by_split.get("validation"):
@@ -121,7 +127,8 @@ def validate_dataset(directory: Path) -> dict:
         "unique_prompt_count": len(prompt_to_splits),
         "unique_template_groups": len(group_to_split),
         "cross_split_group_leaks": 0 if not any("leaks across splits" in e for e in errors) else None,
-        "cross_split_duplicate_prompts": len(duplicates),
+        "cross_split_duplicate_prompts": len(cross_split_duplicates),
+        "duplicate_prompts_total": len(duplicate_prompts),
         "errors": errors,
         "warnings": warnings,
     }
