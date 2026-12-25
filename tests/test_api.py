@@ -1,4 +1,4 @@
-from datetime import date, time, timedelta
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -30,19 +30,27 @@ def test_write_tool_requires_confirmation():
         })
         assert response.status_code == 200
         assert response.json()["status"] == "confirmation_required"
+        assert response.json()["confirmation_token"]
 
 
 def test_create_then_list_appointment():
     with TestClient(app) as client:
+        arguments = {
+            "patient_name": "Alex Morgan",
+            "doctor_name": "Dr. Asha Rao",
+            "appointment_date": (date.today() + timedelta(days=1)).isoformat(),
+            "appointment_time": "10:00"
+        }
+        pending = client.post("/tools/execute", json={
+            "tool": "create_appointment",
+            "arguments": arguments
+        })
+        assert pending.json()["status"] == "confirmation_required"
+
         create = client.post("/tools/execute", json={
             "tool": "create_appointment",
-            "confirmed": True,
-            "arguments": {
-                "patient_name": "Alex Morgan",
-                "doctor_name": "Dr. Asha Rao",
-                "appointment_date": (date.today() + timedelta(days=1)).isoformat(),
-                "appointment_time": "10:00"
-            }
+            "confirmation_token": pending.json()["confirmation_token"],
+            "arguments": arguments
         })
         assert create.json()["status"] == "success"
         appointment_id = create.json()["result"]["appointment_id"]
@@ -68,7 +76,6 @@ def test_invalid_arguments_are_rejected():
     with TestClient(app) as client:
         response = client.post("/tools/execute", json={
             "tool": "create_appointment",
-            "confirmed": True,
             "arguments": {"patient_name": "Alex Morgan"}
         })
         assert response.json()["status"] == "error"
