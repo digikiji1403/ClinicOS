@@ -75,6 +75,16 @@ Evaluate the base model against the generated held-out test split:
 python -m scripts.evaluate --output runs/baseline/metrics.json
 ```
 
+This writes aggregate metrics to `runs/baseline/metrics.json` and per-example expected/predicted outputs to `runs/baseline/metrics_predictions.jsonl`. Preserve this baseline before training.
+
+After a training run completes, evaluate the adapter on the exact same held-out split:
+
+```powershell
+python -m scripts.evaluate --adapter artifacts/clinicos-qwen3-lora/adapter --output runs/finetuned/metrics.json
+```
+
+The Streamlit UI reads both reports and shows base-vs-fine-tuned metrics, category breakdowns, model metadata, and output failures when those files exist.
+
 Start a standard LoRA run after installing the ML dependencies and verifying that the model fits your GPU:
 
 ```powershell
