@@ -2,7 +2,7 @@
 
 ClinicOS is a fine-tuning research project: a clinic-operations assistant that translates natural-language requests into safe, structured tool calls.
 
-**Current phase:** project specification and fine-tuning plan. The application and training pipeline have not been implemented yet.
+**Current phase:** backend foundation and baseline AI pipeline are under active development.
 
 ## Start here
 
@@ -23,6 +23,37 @@ The model proposes a structured action. The backend validates permissions, check
 - LoRA / QLoRA supervised fine-tuning
 - Streamlit for the demonstration dashboard
 
+## Local setup
+
+Create an environment, install the API dependencies, then run the server:
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+Generate a synthetic dataset:
+
+```powershell
+python -m scripts.generate_dataset --examples 600
+```
+
+Install the model dependencies after installing a PyTorch build appropriate for your machine (see [PyTorch installation](https://pytorch.org/get-started/locally/)):
+
+```powershell
+python -m pip install -r requirements-ml.txt
+```
+
+The default local checkpoint is `Qwen/Qwen2.5-1.5B-Instruct`. First model load downloads weights from Hugging Face. Override it with `CLINICOS_MODEL_ID` if needed. The `POST /agent/parse` endpoint returns a validated proposal and does not execute tools.
+
+Evaluate the model against the generated test split:
+
+```powershell
+python -m scripts.evaluate
+```
+
 ## Status
 
-Planning only. No model has been fine-tuned and no performance results are claimed.
+Backend and baseline pipeline code are committed. Run the test suite and generate real evaluation results locally before making performance claims. No fine-tuning run has been completed yet.
