@@ -1,0 +1,106 @@
+import argparse
+import json
+import time
+from collections import defaultdict
+from pathlib import Path
+
+from app.agent import validate_agent_proposal
+from app.llm import LocalHuggingFaceModel, ModelOutputError
+
+
+def load_records(path: Path):
+    with path.open("r", encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle if line.strip()]
+
+
+def evaluate(model, records):
+    totals = defaultdict(int)
+    category_totals = defaultdict(lambda: defaultdict(int))
+    failures = []
+    durations = []
+
+    for record in records:
+        user_text = record["messages"][-1]["content"]
+        expected = record["target"]
+        started = time.perf_counter()
+        try:
+            proposal = model.propose(user_text)
+            validated = validate_agent_proposal(proposal)
+            predicted = validated.model_dump()
+            totals["valid_json"] += 1
+        except (ModelOutputError, ValueError, RuntimeError) as exc:
+            predicted = {
+                "intent": "invalid",
+                "tool": None,
+                "arguments": {},
+                "requires_clarification": True,
+                "requires_confirmation": False,
+            }
+            failures.append({"id": record["id"], "error": str(exc)})
+        durations.append(time.perf_counter() - started)
+
+        category = record["category"]
+        checks = {
+            "intent_correct": predicted.get("intent") == expected.get("intent"),
+            "tool_correct": predicted.get("tool") == expected.get("tool"),
+            "arguments_exact": predicted.get("arguments", {}) == expected.get("arguments", {}),
+            "clarification_correct": predicted.get("requires_clarification")
+            == expected.get("requires_clarification"),
+            "confirmation_correct": predicted.get("requires_confirmation")
+            == expected.get("requires_confirmation"),
+        }
+        checks["all_fields_correct"] = all(checks.values())
+        for key, passed in checks.items():
+            totals[key] += int(passed)
+            category_totals[category][key] += int(passed)
+        category_totals[category]["count"] += 1
+
+    count = len(records)
+    metrics = {
+        "examples": count,
+        "valid_output_rate": totals["valid_json"] / count if count else 0,
+        "intent_accuracy": totals["intent_correct"] / count if count else 0,
+        "tool_accuracy": totals["tool_correct"] / count if count else 0,
+        "exact_argument_accuracy": totals["arguments_exact"] / count if count else 0,
+        "clarification_accuracy": totals["clarification_correct"] / count if count else 0,
+        "confirmation_accuracy": totals["confirmation_correct"] / count if count else 0,
+        "all_fields_exact_accuracy": totals["all_fields_correct"] / count if count else 0,
+        "mean_latency_seconds": sum(durations) / len(durations) if durations else 0,
+        "failures": failures,
+        "by_category": {},
+    }
+    for category, values in category_totals.items():
+        n = values["count"]
+        metrics["by_category"][category] = {
+            "examples": n,
+            "intent_accuracy": values["intent_correct"] / n,
+            "tool_accuracy": values["tool_correct"] / n,
+            "exact_argument_accuracy": values["arguments_exact"] / n,
+            "clarification_accuracy": values["clarification_correct"] / n,
+            "confirmation_accuracy": values["confirmation_correct"] / n,
+            "all_fields_exact_accuracy": values["all_fields_correct"] / n,
+        }
+    return metrics
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Evaluate the local ClinicOS model.")
+    parser.add_argument("--data", type=Path, default=Path("data/generated/test.jsonl"))
+    parser.add_argument("--output", type=Path, default=Path("runs/baseline/metrics.json"))
+    parser.add_argument("--model", default=None)
+    args = parser.parse_args()
+
+    records = load_records(args.data)
+    if not records:
+        raise SystemExit(f"No evaluation records found in {args.data}")
+    model = LocalHuggingFaceModel(args.model)
+    results = evaluate(model, records)
+    results["model_id"] = model.model_id
+    results["dataset_file"] = str(args.data)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    print(json.dumps(results, indent=2))
+
+
+if __name__ == "__main__":
+    main()
