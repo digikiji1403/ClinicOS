@@ -35,7 +35,7 @@
 - [ ] Analyze failures and run controlled iteration.
 
 ## Phase 4 — Demonstration
-- [ ] Build Streamlit demo.
+- [x] Build initial Streamlit demo.
 - [ ] Show tool traces and confirmation gates.
 - [ ] Show real training metadata and base-vs-tuned metrics.
 - [ ] Document setup, reproducibility, limitations, and screenshots.
