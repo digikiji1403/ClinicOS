@@ -195,8 +195,8 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
     records = []
     for index in range(total):
         template = templates[index % len(templates)]
-        # Vary ordering deterministically across a run while keeping each template group intact.
-        record = build_record(index, template, seed)
+        # Vary slot and fictional-name values deterministically within each template group.
+        record = build_record(index, template, seed + (index // len(templates)))
         records.append(record)
 
     output_dir.mkdir(parents=True, exist_ok=True)
