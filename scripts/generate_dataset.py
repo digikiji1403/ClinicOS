@@ -14,7 +14,30 @@ from app.schemas import (
     RescheduleAppointmentArgs,
 )
 
-GENERATOR_VERSION = "0.1.0"
+GENERATOR_VERSION = "0.2.0"
+TEMPLATE_PREFIXES = [
+    "Please handle this clinic request: ",
+    "I would like you to take care of this: ",
+    "Can you help me with the following task? ",
+    "Please process this administrative request: ",
+    "Here is what I need: ",
+    "Could you arrange the following? ",
+    "I need assistance with this clinic task: ",
+    "Kindly take care of this request: ",
+    "Can you please help with this? ",
+    "Please take the following action: ",
+]
+VARIATION_PREFIXES = [
+    "For today's schedule, ",
+    "For the front desk, ",
+    "As an operations request, ",
+    "For the appointment system, ",
+    "I have a clinic admin task: ",
+    "Please note this request: ",
+    "I need the following handled: ",
+    "One more request: ",
+    "For the clinic team, ",
+]
 SYSTEM_TEXT = (
     "You are the ClinicOS routing model. Return only the required JSON object. "
     "Do not invent missing values."
@@ -152,6 +175,13 @@ def make_templates():
 def build_record(index: int, template, variation_seed: int):
     category, group, render = template
     user_text, values = render(index + variation_seed)
+    template_index = int(group.rsplit("_", 1)[-1])
+    variation_index = variation_seed % len(VARIATION_PREFIXES)
+    user_text = (
+        TEMPLATE_PREFIXES[template_index]
+        + VARIATION_PREFIXES[variation_index]
+        + user_text
+    )
     if category == "clarification":
         target = values
     else:
@@ -214,7 +244,7 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
                     handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     manifest = {
-        "dataset_version": "0.1.0",
+        "dataset_version": "0.2.0",
         "generator_version": GENERATOR_VERSION,
         "seed": seed,
         "requested_examples": total,
@@ -232,8 +262,8 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         "# ClinicOS Synthetic Dataset v0.1.0\n\n"
         "Generated from hand-authored templates and fictional names. No patient records "
         "or external datasets are used. Intended only for clinic-administration tool "
-        "routing experiments, not clinical tasks. Splits are assigned by source template "
-        "group to reduce near-duplicate leakage. Review generated examples before relying "
+        "routing experiments, not clinical tasks. Prompts include controlled paraphrase variation. Splits are assigned by source template "
+        "group to reduce near-duplicate leakage. Run the automated quality gate and manually review examples before relying "
         "on them for final model claims. The generator and seed are recorded in manifest.json.\n"
     )
     (output_dir / "DATA_CARD.md").write_text(data_card, encoding="utf-8")
