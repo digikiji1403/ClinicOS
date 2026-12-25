@@ -17,6 +17,8 @@ def validate_agent_proposal(proposal: AgentProposal) -> AgentProposal:
             )
         return proposal.model_copy(
             update={
+                "arguments": {},
+                "requires_confirmation": False,
                 "clarification_question": proposal.clarification_question
                 or "Could you provide the missing details?"
             }
