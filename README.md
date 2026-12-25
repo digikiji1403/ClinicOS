@@ -35,6 +35,15 @@ python -m pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
+Run the demo UI in a second PowerShell window:
+
+```powershell
+python -m pip install -r requirements-ui.txt
+streamlit run ui/streamlit_app.py
+```
+
+The UI sends requests to the local API, shows the model proposal, and requires a separate confirmation click before write operations.
+
 Generate a synthetic dataset:
 
 ```powershell
