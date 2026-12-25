@@ -79,3 +79,33 @@ def test_invalid_arguments_are_rejected():
             "arguments": {"patient_name": "Alex Morgan"}
         })
         assert response.json()["status"] == "error"
+
+
+def test_confirmation_token_is_bound_to_exact_action_and_single_use():
+    with TestClient(app) as client:
+        original_arguments = {
+            "patient_name": "Alex Morgan",
+            "doctor_name": "Dr. Asha Rao",
+            "appointment_date": (date.today() + timedelta(days=2)).isoformat(),
+            "appointment_time": "11:00"
+        }
+        pending = client.post("/tools/execute", json={
+            "tool": "create_appointment",
+            "arguments": original_arguments
+        }).json()
+        token = pending["confirmation_token"]
+
+        changed_arguments = {**original_arguments, "appointment_time": "12:00"}
+        mismatch = client.post("/tools/execute", json={
+            "tool": "create_appointment",
+            "confirmation_token": token,
+            "arguments": changed_arguments
+        })
+        assert mismatch.json()["status"] == "error"
+
+        replay = client.post("/tools/execute", json={
+            "tool": "create_appointment",
+            "confirmation_token": token,
+            "arguments": original_arguments
+        })
+        assert replay.json()["status"] == "error"
