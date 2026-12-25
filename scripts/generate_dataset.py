@@ -253,13 +253,13 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         "split_counts": dict(split_counts),
         "category_counts": dict(category_counts),
         "synthetic_data_only": True,
-        "note": "Template-group split prevents variants from one template crossing splits.",
+        "note": "Template-group split plus controlled prompt variants; run quality gate to verify no prompt leakage.",
     }
     (output_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
     data_card = (
-        "# ClinicOS Synthetic Dataset v0.1.0\n\n"
+        "# ClinicOS Synthetic Dataset v0.2.0\n\n"
         "Generated from hand-authored templates and fictional names. No patient records "
         "or external datasets are used. Intended only for clinic-administration tool "
         "routing experiments, not clinical tasks. Prompts include controlled paraphrase variation. Splits are assigned by source template "
