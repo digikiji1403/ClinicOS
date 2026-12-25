@@ -30,3 +30,5 @@ def test_evaluator_reports_exact_and_per_field_metrics():
     assert metrics["tool_accuracy"] == 1.0
     assert metrics["exact_argument_accuracy"] == 1.0
     assert metrics["argument_field_accuracy"]["name"]["accuracy"] == 1.0
+    assert metrics["predictions"][0]["exact_match"] is True
+    assert metrics["predictions"][0]["id"] == "eval_1"
