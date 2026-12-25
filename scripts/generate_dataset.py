@@ -1,9 +1,8 @@
 import argparse
 import hashlib
 import json
-import random
 from collections import Counter
-from datetime import date, time, timedelta
+from datetime import date, time
 from pathlib import Path
 
 from app.schemas import (
@@ -146,7 +145,7 @@ def make_templates():
     return templates
 
 
-def build_record(index: int, template, rng: random.Random):
+def build_record(index: int, template):
     category, group, render = template
     user_text, values = render(index)
     if category == "clarification":
@@ -189,12 +188,11 @@ def build_record(index: int, template, rng: random.Random):
 
 def generate_dataset(total: int, seed: int, output_dir: Path):
     templates = make_templates()
-    rng = random.Random(seed)
     records = []
     for index in range(total):
         template = templates[index % len(templates)]
         # Vary ordering deterministically across a run while keeping each template group intact.
-        record = build_record(index, template, rng)
+        record = build_record(index, template)
         records.append(record)
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -209,7 +207,7 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         with path.open("w", encoding="utf-8") as handle:
             for record in records:
                 if record["split"] == split:
-                    handle.write(json.dumps(record, ensure_ascii=False) + "\\n")
+                    handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     manifest = {
         "dataset_version": "0.1.0",
