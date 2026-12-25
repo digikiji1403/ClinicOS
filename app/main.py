@@ -65,8 +65,10 @@ def validate_proposal(proposal: AgentProposal):
     if proposal.requires_clarification:
         if not proposal.clarification_question:
             return AgentProposal(
-                **proposal.model_dump(),
-                clarification_question="Could you provide the missing details?"
+                **{
+                    **proposal.model_dump(),
+                    "clarification_question": "Could you provide the missing details?",
+                }
             )
         return proposal
     if proposal.tool is None:
