@@ -72,3 +72,7 @@ class ToolExecutionResponse(StrictModel):
     tool: str
     result: Any | None = None
     message: str | None = None
+
+
+class AgentMessageRequest(StrictModel):
+    message: str = Field(min_length=1, max_length=4000)
