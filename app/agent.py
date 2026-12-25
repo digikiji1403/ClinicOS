@@ -1,6 +1,6 @@
 from pydantic import ValidationError
 
-from app.main import TOOL_CONFIG
+from app.registry import TOOL_CONFIG
 from app.schemas import AgentProposal
 
 
