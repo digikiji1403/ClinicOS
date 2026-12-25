@@ -55,11 +55,20 @@ python -m scripts.validate_dataset
 
 The quality gate validates JSONL records, Pydantic tool arguments, confirmation policy, category/tool mapping, duplicate prompts, and group leakage. It writes `runs/data_quality/report.json`.
 
-Install the model dependencies after installing a PyTorch build appropriate for your machine (see [PyTorch installation](https://pytorch.org/get-started/locally/)):
+Check local ML readiness:
+
+```powershell
+python -m scripts.preflight
+```
+
+Install a PyTorch build matching the installed NVIDIA driver and Windows/CUDA environment using the [official PyTorch selector](https://pytorch.org/get-started/locally/). Then install the remaining model dependencies:
 
 ```powershell
 python -m pip install -r requirements-ml.txt
+python -m scripts.preflight
 ```
+
+The preflight reports Python/package versions, CUDA availability, detected GPU and VRAM, and a recommended next step. It does not download model weights.
 
 The default local checkpoint is [`Qwen/Qwen3-1.7B`](https://huggingface.co/Qwen/Qwen3-1.7B) (Apache-2.0). First model load downloads weights from Hugging Face. Override it with `CLINICOS_MODEL_ID` if needed. The `POST /agent/parse` endpoint returns a validated proposal and does not execute tools. Create, reschedule, and cancel calls require a server-issued confirmation token bound to the exact action.
 
