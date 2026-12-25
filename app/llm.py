@@ -79,13 +79,13 @@ class LocalHuggingFaceModel:
         }
         system_message = (
             SYSTEM_PROMPT
-            + "\\nReference date/time: "
+            + "\nReference date/time: "
             + now.isoformat()
-            + "\\nTimezone: "
+            + "\nTimezone: "
             + timezone_name
-            + "\\nAvailable tools and argument schemas: "
+            + "\nAvailable tools and argument schemas: "
             + json.dumps(tool_contracts, ensure_ascii=False)
-            + "\\nRequired output schema: "
+            + "\nRequired output schema: "
             + json.dumps(AgentProposal.model_json_schema(), ensure_ascii=False)
         )
         messages = [
