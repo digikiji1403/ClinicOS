@@ -26,10 +26,12 @@ The model proposes a structured action. The backend validates permissions, check
 
 ## Local setup
 
-Create an environment, install the API dependencies, then run the server:
+Clone the repository, enter its folder, then create an environment and install the API dependencies:
 
 ```powershell
-py -3.11 -m venv .venv
+git clone https://github.com/digikiji1403/ClinicOS.git
+cd ClinicOS
+py -3.13 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 uvicorn app.main:app --reload
