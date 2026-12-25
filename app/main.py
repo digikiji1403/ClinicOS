@@ -1,11 +1,12 @@
-from fastapi import FastAPI, HTTPException
+from contextlib import asynccontextmanager
 import secrets
 import time
+
+from fastapi import FastAPI
 from pydantic import ValidationError
 
 from app.database import init_db
 from app.schemas import (
-    AgentMessageRequest,
     AgentProposal,
     ToolExecutionRequest,
     ToolExecutionResponse,
@@ -13,18 +14,21 @@ from app.schemas import (
 from app.registry import TOOL_CONFIG
 from app.tools import ToolError
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    yield
+
+
 app = FastAPI(
     title="ClinicOS API",
     version="0.1.0",
     description="A safe, tool-using clinic operations assistant prototype.",
+    lifespan=lifespan,
 )
 
 _pending_confirmations = {}
-
-
-@app.on_event("startup")
-def startup():
-    init_db()
 
 
 @app.get("/health")
