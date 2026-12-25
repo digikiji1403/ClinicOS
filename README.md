@@ -49,6 +49,12 @@ python -m pip install -r requirements-ml.txt
 
 The default local checkpoint is `Qwen/Qwen2.5-1.5B-Instruct`. First model load downloads weights from Hugging Face. Override it with `CLINICOS_MODEL_ID` if needed. The `POST /agent/parse` endpoint returns a validated proposal and does not execute tools. Create, reschedule, and cancel calls require a server-issued confirmation token bound to the exact action.
 
+Run the API and dataset tests:
+
+```powershell
+pytest -q
+```
+
 Evaluate the model against the generated test split:
 
 ```powershell
