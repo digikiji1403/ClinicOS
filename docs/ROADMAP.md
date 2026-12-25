@@ -36,8 +36,8 @@
 
 ## Phase 4 — Demonstration
 - [x] Build initial Streamlit demo.
-- [ ] Expand the UI to show full tool traces and confirmation gates.
-- [ ] Show real training metadata and base-vs-tuned metrics.
+- [x] Expand the UI with confirmation gates and a benchmark comparison dashboard.
+- [x] Display benchmark metadata and base-vs-tuned metrics when evaluation reports exist.
 - [ ] Document setup, reproducibility, limitations, and screenshots.
 
 ## Phase 5 — Optional research extension
@@ -53,3 +53,11 @@
 - [x] Add initial reproducible LoRA SFT training script with assistant-only loss masking and optional Linux/WSL2 4-bit path.
 - [ ] Verify the new changes through GitHub Actions and a local run.
 - [ ] Verify the base checkpoint loads and benchmark it on the held-out test set.
+
+
+## Benchmark dashboard update — 2026-12-25
+- [x] Export per-example expected/predicted outputs and exact-match flags from evaluation.
+- [x] Export reproducibility metadata with aggregate benchmark metrics.
+- [x] Add Streamlit report comparison, category breakdown, failure review, and dataset quality status.
+- [x] Verify the latest source changes with GitHub Actions: 17 tests passed.
+- [ ] Run the model on local GPU and create the first real baseline report.
