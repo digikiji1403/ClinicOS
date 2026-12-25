@@ -31,3 +31,11 @@ Thumbs.db
 # Generated data and experiment outputs
 data/generated/
 runs/
+
+# Local SQLite databases
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+*.db
+*.sqlite
+*.sqlite3
