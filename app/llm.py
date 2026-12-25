@@ -38,10 +38,11 @@ def extract_json_object(text: str) -> dict:
 class LocalHuggingFaceModel:
     """Lazy-loaded local Transformers model; importing the API does not load weights."""
 
-    def __init__(self, model_id: str | None = None):
+    def __init__(self, model_id: str | None = None, adapter_path: str | None = None):
         self.model_id = model_id or os.getenv(
             "CLINICOS_MODEL_ID", "Qwen/Qwen2.5-1.5B-Instruct"
         )
+        self.adapter_path = adapter_path
         self._model = None
         self._tokenizer = None
 
@@ -62,6 +63,14 @@ class LocalHuggingFaceModel:
             torch_dtype="auto",
             device_map="auto",
         )
+        if self.adapter_path:
+            try:
+                from peft import PeftModel
+            except ImportError as exc:
+                raise RuntimeError(
+                    "PEFT is required to load an adapter. Install requirements-ml.txt."
+                ) from exc
+            self._model = PeftModel.from_pretrained(self._model, self.adapter_path)
         self._model.eval()
 
     def propose(self, user_message: str) -> AgentProposal:
