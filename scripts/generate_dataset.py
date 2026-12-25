@@ -1,0 +1,254 @@
+import argparse
+import hashlib
+import json
+import random
+from collections import Counter
+from datetime import date, time, timedelta
+from pathlib import Path
+
+from app.schemas import (
+    AgentProposal,
+    CancelAppointmentArgs,
+    CheckAvailabilityArgs,
+    CreateAppointmentArgs,
+    FindPatientArgs,
+    ListAppointmentsArgs,
+    RescheduleAppointmentArgs,
+)
+
+GENERATOR_VERSION = "0.1.0"
+SYSTEM_TEXT = (
+    "You are the ClinicOS routing model. Return only the required JSON object. "
+    "Do not invent missing values."
+)
+
+PATIENTS = ["Alex Morgan", "Rahul Mehta", "Priya Shah", "Jordan Lee", "Sam Taylor"]
+DOCTORS = ["Dr. Asha Rao", "Dr. Kabir Sharma", "Dr. Mira Sen"]
+DATES = [date(2027, 1, day) for day in (5, 8, 12, 15, 19, 22, 26)]
+TIMES = [time(hour=h) for h in (9, 10, 11, 13, 14, 15, 16)]
+
+TOOL_SCHEMAS = {
+    "create_appointment": CreateAppointmentArgs,
+    "reschedule_appointment": RescheduleAppointmentArgs,
+    "cancel_appointment": CancelAppointmentArgs,
+    "list_appointments": ListAppointmentsArgs,
+    "check_doctor_availability": CheckAvailabilityArgs,
+    "find_patient": FindPatientArgs,
+}
+
+
+def group_split(group: str) -> str:
+    value = int(hashlib.sha256(group.encode("utf-8")).hexdigest()[:8], 16) % 100
+    if value < 80:
+        return "train"
+    if value < 90:
+        return "validation"
+    return "test"
+
+
+def make_templates():
+    templates = []
+    for index in range(5):
+        templates.append((
+            "create",
+            f"create_{index}",
+            lambda r, i=index: (
+                f"Book {PATIENTS[(r + i) % len(PATIENTS)]} with "
+                f"{DOCTORS[(r + i) % len(DOCTORS)]} on "
+                f"{DATES[(r + i) % len(DATES)].strftime('%B %d, %Y')} at "
+                f"{TIMES[(r + i) % len(TIMES)].strftime('%I %p').lstrip('0')}.",
+                {
+                    "patient_name": PATIENTS[(r + i) % len(PATIENTS)],
+                    "doctor_name": DOCTORS[(r + i) % len(DOCTORS)],
+                    "appointment_date": DATES[(r + i) % len(DATES)].isoformat(),
+                    "appointment_time": TIMES[(r + i) % len(TIMES)].strftime("%H:%M"),
+                },
+            ),
+        ))
+        templates.append((
+            "reschedule",
+            f"reschedule_{index}",
+            lambda r, i=index: (
+                f"Move appointment #{1001 + ((r + i) % 30)} to "
+                f"{DATES[(r + i) % len(DATES)].strftime('%B %d, %Y')} at "
+                f"{TIMES[(r + i + 1) % len(TIMES)].strftime('%I %p').lstrip('0')}.",
+                {
+                    "appointment_id": 1001 + ((r + i) % 30),
+                    "new_date": DATES[(r + i) % len(DATES)].isoformat(),
+                    "new_time": TIMES[(r + i + 1) % len(TIMES)].strftime("%H:%M"),
+                },
+            ),
+        ))
+        templates.append((
+            "cancel",
+            f"cancel_{index}",
+            lambda r, i=index: (
+                f"Please cancel appointment #{1001 + ((r + i) % 30)}.",
+                {"appointment_id": 1001 + ((r + i) % 30)},
+            ),
+        ))
+        templates.append((
+            "list",
+            f"list_{index}",
+            lambda r, i=index: (
+                f"Show appointments for {PATIENTS[(r + i) % len(PATIENTS)]} on "
+                f"{DATES[(r + i) % len(DATES)].strftime('%B %d, %Y')}.",
+                {
+                    "patient_name": PATIENTS[(r + i) % len(PATIENTS)],
+                    "appointment_date": DATES[(r + i) % len(DATES)].isoformat(),
+                },
+            ),
+        ))
+        templates.append((
+            "availability",
+            f"availability_{index}",
+            lambda r, i=index: (
+                f"Is {DOCTORS[(r + i) % len(DOCTORS)]} free on "
+                f"{DATES[(r + i) % len(DATES)].strftime('%B %d, %Y')} at "
+                f"{TIMES[(r + i) % len(TIMES)].strftime('%I %p').lstrip('0')}?",
+                {
+                    "doctor_name": DOCTORS[(r + i) % len(DOCTORS)],
+                    "appointment_date": DATES[(r + i) % len(DATES)].isoformat(),
+                    "appointment_time": TIMES[(r + i) % len(TIMES)].strftime("%H:%M"),
+                },
+            ),
+        ))
+        templates.append((
+            "find_patient",
+            f"find_patient_{index}",
+            lambda r, i=index: (
+                f"Find the patient record for {PATIENTS[(r + i) % len(PATIENTS)]}.",
+                {"name": PATIENTS[(r + i) % len(PATIENTS)]},
+            ),
+        ))
+
+    clarification_templates = [
+        ("clarify_create_patient", "Book an appointment with Dr. Asha Rao tomorrow.", "Which patient should I book the appointment for?"),
+        ("clarify_create_time", "Book Alex Morgan with Dr. Mira Sen.", "What date and time should I use?"),
+        ("clarify_availability_date", "Check whether Dr. Kabir Sharma is available.", "What date should I check?"),
+        ("clarify_cancel_id", "Please cancel my appointment.", "What is the appointment ID?"),
+        ("clarify_reschedule_id", "Move my appointment to 3 PM tomorrow.", "Which appointment should I reschedule, and what date should I use?"),
+    ]
+    for group, prompt, question in clarification_templates:
+        templates.append((
+            "clarification",
+            group,
+            lambda r, p=prompt, q=question: (p, {
+                "intent": "clarification",
+                "tool": None,
+                "arguments": {},
+                "requires_clarification": True,
+                "clarification_question": q,
+                "requires_confirmation": False,
+                "reason": "Required information is missing.",
+            }),
+        ))
+    return templates
+
+
+def build_record(index: int, template, rng: random.Random):
+    category, group, render = template
+    user_text, values = render(index)
+    if category == "clarification":
+        target = values
+    else:
+        tool_name = {
+            "create": "create_appointment",
+            "reschedule": "reschedule_appointment",
+            "cancel": "cancel_appointment",
+            "list": "list_appointments",
+            "availability": "check_doctor_availability",
+            "find_patient": "find_patient",
+        }[category]
+        TOOL_SCHEMAS[tool_name].model_validate(values)
+        target = {
+            "intent": tool_name,
+            "tool": tool_name,
+            "arguments": values,
+            "requires_clarification": False,
+            "clarification_question": None,
+            "requires_confirmation": tool_name in {
+                "create_appointment", "reschedule_appointment", "cancel_appointment"
+            },
+            "reason": None,
+        }
+    AgentProposal.model_validate(target)
+    return {
+        "id": f"clinicos_{index:06d}",
+        "split_group": group,
+        "split": group_split(group),
+        "category": category,
+        "language": "en",
+        "messages": [
+            {"role": "system", "content": SYSTEM_TEXT},
+            {"role": "user", "content": user_text},
+        ],
+        "target": target,
+    }
+
+
+def generate_dataset(total: int, seed: int, output_dir: Path):
+    templates = make_templates()
+    rng = random.Random(seed)
+    records = []
+    for index in range(total):
+        template = templates[index % len(templates)]
+        # Vary ordering deterministically across a run while keeping each template group intact.
+        record = build_record(index, template, rng)
+        records.append(record)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    split_counts = Counter()
+    category_counts = Counter()
+    for record in records:
+        split_counts[record["split"]] += 1
+        category_counts[record["category"]] += 1
+
+    for split in ("train", "validation", "test"):
+        path = output_dir / f"{split}.jsonl"
+        with path.open("w", encoding="utf-8") as handle:
+            for record in records:
+                if record["split"] == split:
+                    handle.write(json.dumps(record, ensure_ascii=False) + "\\n")
+
+    manifest = {
+        "dataset_version": "0.1.0",
+        "generator_version": GENERATOR_VERSION,
+        "seed": seed,
+        "requested_examples": total,
+        "actual_examples": len(records),
+        "split_strategy": "sha256(split_group) modulo 100: 80/10/10",
+        "split_counts": dict(split_counts),
+        "category_counts": dict(category_counts),
+        "synthetic_data_only": True,
+        "note": "Template-group split prevents variants from one template crossing splits.",
+    }
+    (output_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf-8"
+    )
+    data_card = (
+        "# ClinicOS Synthetic Dataset v0.1.0\n\n"
+        "Generated from hand-authored templates and fictional names. No patient records "
+        "or external datasets are used. Intended only for clinic-administration tool "
+        "routing experiments, not clinical tasks. Splits are assigned by source template "
+        "group to reduce near-duplicate leakage. Review generated examples before relying "
+        "on them for final model claims. The generator and seed are recorded in manifest.json.\n"
+    )
+    (output_dir / "DATA_CARD.md").write_text(data_card, encoding="utf-8")
+    return manifest
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate ClinicOS synthetic SFT data.")
+    parser.add_argument("--examples", type=int, default=600)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--output", type=Path, default=Path("data/generated"))
+    args = parser.parse_args()
+    if args.examples < 1:
+        parser.error("--examples must be at least 1")
+    manifest = generate_dataset(args.examples, args.seed, args.output)
+    print(json.dumps(manifest, indent=2))
+
+
+if __name__ == "__main__":
+    main()
