@@ -4,8 +4,11 @@ from pathlib import Path
 from scripts.generate_dataset import generate_dataset, group_split
 
 
-def test_group_split_is_deterministic():
+def test_group_split_is_deterministic_and_grouped():
     assert group_split("template_a") == group_split("template_a")
+    assert group_split("create_0") == "train"
+    assert group_split("create_8") == "validation"
+    assert group_split("create_9") == "test"
 
 
 def test_dataset_generation_creates_valid_grouped_splits(tmp_path: Path):
@@ -24,5 +27,8 @@ def test_dataset_generation_creates_valid_grouped_splits(tmp_path: Path):
     for record in all_records:
         previous = group_splits.setdefault(record["split_group"], record["split"])
         assert previous == record["split"]
+    assert {record["split"] for record in all_records} == {
+        "train", "validation", "test"
+    }
     assert (tmp_path / "manifest.json").exists()
     assert (tmp_path / "DATA_CARD.md").exists()
