@@ -284,7 +284,7 @@ No paid API or hosted GPU dependency is assumed. Local training feasibility depe
 
 Hardware confirmed: NVIDIA GeForce RTX 4060 with 8 GB VRAM and 16 GB system RAM.
 
-Current inference checkpoint candidate: `Qwen/Qwen2.5-1.5B-Instruct`. It is a starting candidate, not a final benchmarked selection. The model is loaded lazily through Transformers and can be overridden with `CLINICOS_MODEL_ID`.
+Current inference checkpoint candidate: `Qwen/Qwen3-1.7B`. It is a starting candidate, not a final benchmarked selection. The model is loaded lazily through Transformers and can be overridden with `CLINICOS_MODEL_ID`.
 
 Remaining decisions before training:
 1. Training environment (local Windows/WSL, Linux, or free hosted notebook).
