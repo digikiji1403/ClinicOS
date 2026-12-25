@@ -1,6 +1,8 @@
 import argparse
 import json
 import time
+import platform
+from datetime import datetime, timezone
 from collections import defaultdict
 from pathlib import Path
 
@@ -19,6 +21,7 @@ def evaluate(model, records):
     totals = defaultdict(int)
     category_totals = defaultdict(lambda: defaultdict(int))
     failures = []
+    predictions = []
     durations = []
     argument_field_totals = defaultdict(lambda: {"correct": 0, "total": 0})
     clarification_counts = {"tp": 0, "fp": 0, "fn": 0}
@@ -50,7 +53,23 @@ def evaluate(model, records):
                 "requires_confirmation": False,
             }
             failures.append({"id": record["id"], "error": str(exc)})
-        durations.append(time.perf_counter() - started)
+        latency = time.perf_counter() - started
+        durations.append(latency)
+        predictions.append({
+            "id": record.get("id"),
+            "category": record.get("category"),
+            "input": user_text,
+            "expected": expected,
+            "predicted": predicted,
+            "latency_seconds": latency,
+            "exact_match": (
+                predicted.get("intent") == expected.get("intent")
+                and predicted.get("tool") == expected.get("tool")
+                and predicted.get("arguments", {}) == expected.get("arguments", {})
+                and predicted.get("requires_clarification") == expected.get("requires_clarification", False)
+                and predicted.get("requires_confirmation") == expected.get("requires_confirmation", False)
+            ),
+        })
 
         expected_arguments = expected.get("arguments", {})
         predicted_arguments = predicted.get("arguments", {})
@@ -145,8 +164,19 @@ def main():
     results["model_id"] = model.model_id
     results["adapter_path"] = args.adapter
     results["dataset_file"] = str(args.data)
+    results["evaluated_at"] = datetime.now(timezone.utc).isoformat()
+    results["environment"] = {
+        "platform": platform.platform(),
+        "python": platform.python_version(),
+    }
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    predictions = results.pop("predictions")
+    results["prediction_count"] = len(predictions)
+    results["prediction_file"] = str(args.output.with_name(args.output.stem + "_predictions.jsonl"))
     args.output.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    with Path(results["prediction_file"]).open("w", encoding="utf-8") as handle:
+        for prediction in predictions:
+            handle.write(json.dumps(prediction, ensure_ascii=False) + "\\n")
     print(json.dumps(results, indent=2))
 
 
