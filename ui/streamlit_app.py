@@ -115,14 +115,13 @@ if proposal:
     left, right = st.columns([1.15, 0.85], gap="large")
     with left:
         st.markdown("#### Model proposal")
-        st.markdown('<div class="clinicos-panel">', unsafe_allow_html=True)
-        st.caption("INTENT")
-        st.markdown(f"**{proposal.get('intent', 'Unknown')}**")
-        st.caption("TOOL")
-        st.code(proposal.get("tool") or "No tool selected")
-        st.caption("ARGUMENTS")
-        st.json(proposal.get("arguments", {}))
-        st.markdown("</div>", unsafe_allow_html=True)
+        with st.container(border=True):
+            st.caption("INTENT")
+            st.markdown(f"**{proposal.get('intent', 'Unknown')}**")
+            st.caption("TOOL")
+            st.code(proposal.get("tool") or "No tool selected")
+            st.caption("ARGUMENTS")
+            st.json(proposal.get("arguments", {}))
     with right:
         st.markdown("#### Backend checks")
         if proposal.get("requires_clarification"):
