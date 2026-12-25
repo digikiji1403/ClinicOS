@@ -46,11 +46,14 @@ streamlit run ui/streamlit_app.py
 
 The UI sends requests to the local API, shows the model proposal, and requires a separate confirmation click before write operations.
 
-Generate a synthetic dataset:
+Generate a synthetic dataset and run its automated quality gate:
 
 ```powershell
 python -m scripts.generate_dataset --examples 600
+python -m scripts.validate_dataset
 ```
+
+The quality gate validates JSONL records, Pydantic tool arguments, confirmation policy, category/tool mapping, duplicate prompts, and group leakage. It writes `runs/data_quality/report.json`.
 
 Install the model dependencies after installing a PyTorch build appropriate for your machine (see [PyTorch installation](https://pytorch.org/get-started/locally/)):
 
@@ -66,11 +69,20 @@ Run the API and dataset tests:
 pytest -q
 ```
 
-Evaluate the model against the generated test split:
+Evaluate the base model against the generated held-out test split:
 
 ```powershell
-python -m scripts.evaluate
+python -m scripts.evaluate --output runs/baseline/metrics.json
 ```
+
+Start a standard LoRA run after installing the ML dependencies and verifying that the model fits your GPU:
+
+```powershell
+python -m scripts.train_lora --dry-run
+python -m scripts.train_lora
+```
+
+The default training path is standard LoRA. `--load-in-4bit` is reserved for a supported Linux/WSL2 bitsandbytes environment; native Windows exits with a clear explanation rather than silently attempting an unsupported setup. Training serializes the existing chat messages plus the structured target and masks the prompt tokens so loss is applied to assistant output only. Run metadata is saved under `artifacts/`.
 
 ## Status
 
