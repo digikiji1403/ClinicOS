@@ -3,27 +3,31 @@
 ## Phase 0 — Specification
 - [x] Define the fine-tuning objective and data policy.
 - [x] Define initial tools and structured output contract.
-- [ ] Confirm hardware and training environment.
-- [ ] Freeze v1 tool schemas.
+- [x] Confirm hardware: RTX 4060 8 GB VRAM, 16 GB system RAM.
+- [ ] Confirm training environment (local Windows vs free hosted GPU).
+- [x] Define v1 tool schemas in Pydantic.
 
 ## Phase 1 — Working baseline agent
 - [ ] Create project environment and dependency setup.
-- [ ] Implement Pydantic tool contracts.
-- [ ] Implement synthetic clinic database and seed data.
-- [ ] Implement appointment/patient Python functions.
-- [ ] Implement model adapter and structured-output validation.
-- [ ] Add confirmation and clarification flow.
+- [x] Implement Pydantic tool contracts.
+- [x] Implement synthetic SQLite database and fictional seed records.
+- [x] Implement the six initial Python tools.
+- [x] Implement local Hugging Face model adapter and structured-output validation.
+- [x] Add clarification handling and one-time, action-bound confirmation tokens.
 - [ ] Add tests for every tool and safety gate.
 
 ## Phase 2 — Observability and dataset
 - [ ] Log synthetic conversations and tool traces.
-- [ ] Build deterministic dataset generator.
-- [ ] Validate targets against schemas.
-- [ ] Deduplicate and create group-aware train/validation/test splits.
-- [ ] Create a manually reviewed challenge set and data card.
+- [x] Build deterministic synthetic dataset generator.
+- [x] Validate generated targets against Pydantic schemas.
+- [x] Create template-group-aware train/validation/test splits.
+- [ ] Add automated near-duplicate detection.
+- [x] Generate initial dataset data card.
+- [ ] Create manually reviewed challenge set.
 
 ## Phase 3 — Fine-tuning
-- [ ] Run baseline evaluation.
+- [x] Implement baseline evaluation harness.
+- [ ] Run baseline evaluation and record actual metrics.
 - [ ] Select checkpoint based on hardware.
 - [ ] Run a small LoRA/QLoRA pilot.
 - [ ] Train SFT adapter.
