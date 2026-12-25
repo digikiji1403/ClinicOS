@@ -1,0 +1,74 @@
+from datetime import date, time, timedelta
+
+from fastapi.testclient import TestClient
+
+from app.database import reset_db_for_tests
+from app.main import app
+
+
+def setup_function():
+    reset_db_for_tests(__import__("pathlib").Path("data/test_clinicos.db"))
+
+
+def test_health():
+    with TestClient(app) as client:
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.json()["status"] == "ok"
+
+
+def test_write_tool_requires_confirmation():
+    with TestClient(app) as client:
+        response = client.post("/tools/execute", json={
+            "tool": "create_appointment",
+            "arguments": {
+                "patient_name": "Alex Morgan",
+                "doctor_name": "Dr. Asha Rao",
+                "appointment_date": (date.today() + timedelta(days=1)).isoformat(),
+                "appointment_time": "10:00"
+            }
+        })
+        assert response.status_code == 200
+        assert response.json()["status"] == "confirmation_required"
+
+
+def test_create_then_list_appointment():
+    with TestClient(app) as client:
+        create = client.post("/tools/execute", json={
+            "tool": "create_appointment",
+            "confirmed": True,
+            "arguments": {
+                "patient_name": "Alex Morgan",
+                "doctor_name": "Dr. Asha Rao",
+                "appointment_date": (date.today() + timedelta(days=1)).isoformat(),
+                "appointment_time": "10:00"
+            }
+        })
+        assert create.json()["status"] == "success"
+        appointment_id = create.json()["result"]["appointment_id"]
+
+        listed = client.post("/tools/execute", json={
+            "tool": "list_appointments",
+            "arguments": {"appointment_date": (date.today() + timedelta(days=1)).isoformat()}
+        })
+        assert listed.json()["status"] == "success"
+        assert listed.json()["result"][0]["id"] == appointment_id
+
+
+def test_find_patient():
+    with TestClient(app) as client:
+        response = client.post("/tools/execute", json={
+            "tool": "find_patient",
+            "arguments": {"name": "Alex"}
+        })
+        assert response.json()["result"][0]["name"] == "Alex Morgan"
+
+
+def test_invalid_arguments_are_rejected():
+    with TestClient(app) as client:
+        response = client.post("/tools/execute", json={
+            "tool": "create_appointment",
+            "confirmed": True,
+            "arguments": {"patient_name": "Alex Morgan"}
+        })
+        assert response.json()["status"] == "error"
