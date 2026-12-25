@@ -47,7 +47,10 @@ def get_tools():
 def validate_proposal(proposal: AgentProposal):
     from app.agent import validate_agent_proposal
 
-    return validate_agent_proposal(proposal)@app.post("/tools/execute", response_model=ToolExecutionResponse)
+    return validate_agent_proposal(proposal)
+
+
+@app.post("/tools/execute", response_model=ToolExecutionResponse)
 def execute_tool(request: ToolExecutionRequest):
     schema, function, requires_confirmation = TOOL_CONFIG[request.tool]
     try:
