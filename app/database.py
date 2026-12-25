@@ -1,5 +1,9 @@
 import os
 import sqlite3
+
+from dotenv import load_dotenv
+
+load_dotenv()
 from contextlib import contextmanager
 from pathlib import Path
 
