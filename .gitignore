@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Model and dataset artifacts
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.gguf
+checkpoints/
+outputs/
+runs/
+mlruns/
+data/raw/
+data/processed/
+data/private/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
