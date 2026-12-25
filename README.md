@@ -19,7 +19,7 @@ The model proposes a structured action. The backend validates permissions, check
 
 - Python + FastAPI
 - SQLite for the first local prototype; PostgreSQL when persistence/deployment needs justify it
-- Qwen-family instruct model, exact checkpoint selected after checking available hardware
+- Qwen3-1.7B instruct model (provisional; validate memory and baseline performance locally)
 - Hugging Face Transformers, Datasets, PEFT, TRL
 - LoRA / QLoRA supervised fine-tuning
 - Streamlit for the demonstration dashboard
@@ -47,7 +47,7 @@ Install the model dependencies after installing a PyTorch build appropriate for 
 python -m pip install -r requirements-ml.txt
 ```
 
-The default local checkpoint is `Qwen/Qwen2.5-1.5B-Instruct`. First model load downloads weights from Hugging Face. Override it with `CLINICOS_MODEL_ID` if needed. The `POST /agent/parse` endpoint returns a validated proposal and does not execute tools. Create, reschedule, and cancel calls require a server-issued confirmation token bound to the exact action.
+The default local checkpoint is `Qwen/Qwen3-1.7B`. First model load downloads weights from Hugging Face. Override it with `CLINICOS_MODEL_ID` if needed. The `POST /agent/parse` endpoint returns a validated proposal and does not execute tools. Create, reschedule, and cancel calls require a server-issued confirmation token bound to the exact action.
 
 Run the API and dataset tests:
 
