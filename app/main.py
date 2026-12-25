@@ -2,11 +2,12 @@ from contextlib import asynccontextmanager
 import secrets
 import time
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import ValidationError
 
 from app.database import init_db
 from app.schemas import (
+    AgentMessageRequest,
     AgentProposal,
     ToolExecutionRequest,
     ToolExecutionResponse,
@@ -29,6 +30,7 @@ app = FastAPI(
 )
 
 _pending_confirmations = {}
+_local_model = None
 
 
 @app.get("/health")
@@ -45,6 +47,21 @@ def get_tools():
         }
         for name, (schema, _, requires_confirmation) in TOOL_CONFIG.items()
     }
+
+
+@app.post("/agent/parse", response_model=AgentProposal)
+def parse_agent_message(request: AgentMessageRequest):
+    global _local_model
+    from app.agent import validate_agent_proposal
+    from app.llm import LocalHuggingFaceModel, ModelOutputError
+
+    if _local_model is None:
+        _local_model = LocalHuggingFaceModel()
+    try:
+        proposal = _local_model.propose(request.message)
+        return validate_agent_proposal(proposal)
+    except (ModelOutputError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.post("/agent/proposals/validate", response_model=AgentProposal)
