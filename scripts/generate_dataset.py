@@ -37,17 +37,17 @@ TOOL_SCHEMAS = {
 
 
 def group_split(group: str) -> str:
-    value = int(hashlib.sha256(group.encode("utf-8")).hexdigest()[:8], 16) % 100
-    if value < 80:
-        return "train"
-    if value < 90:
+    suffix = group.rsplit("_", 1)[-1]
+    if suffix == "8":
         return "validation"
-    return "test"
+    if suffix == "9":
+        return "test"
+    return "train"
 
 
 def make_templates():
     templates = []
-    for index in range(5):
+    for index in range(10):
         templates.append((
             "create",
             f"create_{index}",
@@ -127,11 +127,16 @@ def make_templates():
         ("clarify_availability_date", "Check whether Dr. Kabir Sharma is available.", "What date should I check?"),
         ("clarify_cancel_id", "Please cancel my appointment.", "What is the appointment ID?"),
         ("clarify_reschedule_id", "Move my appointment to 3 PM tomorrow.", "Which appointment should I reschedule, and what date should I use?"),
+        ("clarify_create_doctor", "Book Priya Shah for January 12, 2027 at 11 AM.", "Which doctor should I book?"),
+        ("clarify_list_patient", "Show me the appointments for next week.", "Whose appointments should I look up, or should I show all appointments?"),
+        ("clarify_availability_doctor", "Is anyone available on January 15, 2027?", "Which doctor should I check?"),
+        ("clarify_reschedule_time", "Move appointment #1012 to January 19, 2027.", "What time should I move it to?"),
+        ("clarify_find_patient", "Look up that patient for me.", "What is the patient's name?"),
     ]
-    for group, prompt, question in clarification_templates:
+    for index, (group, prompt, question) in enumerate(clarification_templates):
         templates.append((
             "clarification",
-            group,
+            f"{group}_{index}",
             lambda r, p=prompt, q=question: (p, {
                 "intent": "clarification",
                 "tool": None,
@@ -145,9 +150,9 @@ def make_templates():
     return templates
 
 
-def build_record(index: int, template):
+def build_record(index: int, template, variation_seed: int):
     category, group, render = template
-    user_text, values = render(index)
+    user_text, values = render(index + variation_seed)
     if category == "clarification":
         target = values
     else:
@@ -192,7 +197,7 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
     for index in range(total):
         template = templates[index % len(templates)]
         # Vary ordering deterministically across a run while keeping each template group intact.
-        record = build_record(index, template)
+        record = build_record(index, template, seed)
         records.append(record)
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -215,7 +220,7 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         "seed": seed,
         "requested_examples": total,
         "actual_examples": len(records),
-        "split_strategy": "sha256(split_group) modulo 100: 80/10/10",
+        "split_strategy": "template suffix 0-7=train, 8=validation, 9=test",
         "split_counts": dict(split_counts),
         "category_counts": dict(category_counts),
         "synthetic_data_only": True,
