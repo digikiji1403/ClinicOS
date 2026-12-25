@@ -54,7 +54,7 @@ ToolName = Literal[
 class ToolExecutionRequest(StrictModel):
     tool: ToolName
     arguments: dict[str, Any]
-    confirmed: bool = False
+    confirmation_token: str | None = None
 
 
 class AgentProposal(StrictModel):
@@ -72,6 +72,7 @@ class ToolExecutionResponse(StrictModel):
     tool: str
     result: Any | None = None
     message: str | None = None
+    confirmation_token: str | None = None
 
 
 class AgentMessageRequest(StrictModel):
