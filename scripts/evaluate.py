@@ -124,6 +124,7 @@ def evaluate(model, records):
         "all_fields_exact_accuracy": totals["all_fields_correct"] / count if count else 0,
         "mean_latency_seconds": sum(durations) / len(durations) if durations else 0,
         "failures": failures,
+        "predictions": predictions,
         "argument_field_accuracy": {
             field: {
                 "correct": values["correct"],
