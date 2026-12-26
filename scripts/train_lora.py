@@ -120,24 +120,48 @@ def main():
         model.enable_input_require_grads()
 
     def encode(record):
-        messages = record["messages"] + [
-            {"role": "assistant", "content": json.dumps(record["target"], ensure_ascii=False, separators=(",", ":"))}
+        target_text = json.dumps(
+            record["target"], ensure_ascii=False, separators=(",", ":")
+        )
+        # Render the prompt once, then append the supervised assistant target.
+        # This avoids assuming that two separately rendered chat templates have
+        # identical token prefixes (Qwen3 may format generation headers differently).
+        prompt_text = tokenizer.apply_chat_template(
+            record["messages"],
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        )
+        full_text = prompt_text + target_text + tokenizer.eos_token
+        encoded = tokenizer(
+            full_text,
+            add_special_tokens=False,
+            return_offsets_mapping=True,
+        )
+        input_ids = encoded["input_ids"]
+        offsets = encoded["offset_mapping"]
+        prompt_char_length = len(prompt_text)
+
+        labels = [
+            -100 if end <= prompt_char_length else token_id
+            for token_id, (start, end) in zip(input_ids, offsets)
         ]
-        prompt = tokenizer.apply_chat_template(
-            record["messages"], tokenize=True, add_generation_prompt=True, enable_thinking=False
-        )
-        full = tokenizer.apply_chat_template(
-            messages, tokenize=True, add_generation_prompt=False, enable_thinking=False
-        )
-        if full[:len(prompt)] != prompt:
-            raise ValueError(f"Chat template prefix mismatch for {record['id']}")
-        input_ids = full[:args.max_length]
-        labels = input_ids.copy()
-        prompt_length = min(len(prompt), len(input_ids))
-        labels[:prompt_length] = [-100] * prompt_length
+        # Some fast tokenizers report (0, 0) offsets for special tokens.
+        # Explicitly supervise the appended end-of-turn token when retained.
+        if input_ids and input_ids[-1] == tokenizer.eos_token_id:
+            labels[-1] = input_ids[-1]
+
+        input_ids = input_ids[:args.max_length]
+        labels = labels[:args.max_length]
         if all(label == -100 for label in labels):
-            raise ValueError(f"Example {record['id']} has no supervised assistant tokens after truncation")
-        return {"input_ids": input_ids, "attention_mask": [1] * len(input_ids), "labels": labels}
+            raise ValueError(
+                f"Example {record['id']} has no supervised assistant tokens after truncation"
+            )
+        return {
+            "input_ids": input_ids,
+            "attention_mask": [1] * len(input_ids),
+            "labels": labels,
+        }
 
     train_records = read_jsonl(train_path)
     validation_records = read_jsonl(validation_path)
