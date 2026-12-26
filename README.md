@@ -51,7 +51,7 @@ cd "$HOME\Desktop\ClinicOS"
 python -m scripts.benchmark_inference --runs 5
 ```
 
-The benchmark reports the one-time model load/warmup separately from steady-state proposal latency. Compare the median across runs; the first request is not representative of normal use.
+The benchmark reports model load/warmup, prompt token count, a separate prompt-prefill timing, generation time, generated token count, decode tokens/second, and peak CUDA memory where available. It uses the same running API model and does not allocate a second copy. The prefill probe intentionally performs one extra forward pass for diagnosis; it is not included in timed parse requests. Compare median values across runs. The prefill-versus-request comparison is an estimate because the normal generation call combines prompt prefill and autoregressive decoding.
 
 API docs: http://127.0.0.1:8000/docs
 
