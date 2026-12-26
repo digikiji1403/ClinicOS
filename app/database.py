@@ -47,21 +47,24 @@ def create_confirmation(token: str, tool: str, arguments: dict, ttl_seconds: int
 
 
 def consume_confirmation(token: str, tool: str, arguments: dict) -> bool:
-    """Atomically consume a one-time token bound to one exact action."""
+    """Atomically consume a token on first attempt, even if the payload mismatches."""
     now = time.time()
     token_hash = hash_confirmation_token(token)
     arguments_json = json.dumps(arguments, sort_keys=True, separators=(",", ":"))
     with get_connection() as conn:
         row = conn.execute(
             """DELETE FROM confirmation_tokens
-               WHERE token_hash = ? AND tool = ? AND arguments_json = ?
-                 AND expires_at >= ?
-               RETURNING token_hash""",
-            (token_hash, tool, arguments_json, now),
+               WHERE token_hash = ?
+               RETURNING tool, arguments_json, expires_at""",
+            (token_hash,),
         ).fetchone()
-        # Expired tokens are cleaned opportunistically.
         conn.execute("DELETE FROM confirmation_tokens WHERE expires_at < ?", (now,))
-        return row is not None
+        return bool(
+            row
+            and row["expires_at"] >= now
+            and row["tool"] == tool
+            and row["arguments_json"] == arguments_json
+        )
 
 
 def record_audit_event(event_type: str, tool: str | None, status: str,
