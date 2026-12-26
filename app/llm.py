@@ -126,6 +126,7 @@ class LocalHuggingFaceModel:
             device_map="auto",
             low_cpu_mem_usage=True,
             attn_implementation="sdpa",
+            use_kernels=False,  # Avoid optional Triton/Liger kernels; use standard PyTorch ops.
             token=hf_token,
         )
         if self.adapter_path:
