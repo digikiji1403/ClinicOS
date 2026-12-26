@@ -70,6 +70,17 @@ def consume_confirmation(token: str, tool: str, arguments: dict) -> bool:
 def record_audit_event(event_type: str, tool: str | None, status: str,
                        details: dict | None = None):
     with get_connection() as conn:
+        # Also supports older local SQLite files created before audit logging shipped.
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS audit_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type TEXT NOT NULL,
+                tool TEXT,
+                status TEXT NOT NULL,
+                details_json TEXT NOT NULL DEFAULT '{}',
+                created_at REAL NOT NULL
+            )"""
+        )
         conn.execute(
             """INSERT INTO audit_events (event_type, tool, status, details_json, created_at)
                VALUES (?, ?, ?, ?, ?)""",
