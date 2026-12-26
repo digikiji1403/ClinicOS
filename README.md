@@ -35,7 +35,19 @@ uvicorn app.main:app --reload
 
 API docs: http://127.0.0.1:8000/docs
 
-### 2. React frontend
+### 2. Seed the local demo workspace
+
+Run this before opening the dashboard:
+
+```powershell
+cd $HOME\Desktop\ClinicOS
+.venv\Scripts\Activate.ps1
+python -m scripts.seed_demo_data
+```
+
+The deterministic seed creates 220 synthetic patients, 12 providers across specialties, and approximately 900 appointments distributed across the previous 45 days and next 60 days. It is idempotent: running it again does not duplicate records. To deliberately replace all local patient, provider, and appointment rows before reseeding, use `python -m scripts.seed_demo_data --reset-demo-data` (this deletes those local rows).
+
+### 3. React frontend
 
 Open a second PowerShell window:
 
@@ -51,7 +63,7 @@ Open http://localhost:5173. The frontend defaults to the local API at `http://12
 VITE_API_URL=http://127.0.0.1:8000
 ```
 
-### 3. Existing Streamlit evaluation UI
+### 4. Existing Streamlit evaluation UI
 
 ```powershell
 cd "$HOME\Desktop\ClinicOS"
@@ -93,6 +105,6 @@ The official held-out evaluation report is `runs/final/metrics.json` (generated 
 
 ## Current limitations
 
-Authentication, authorization, tenant isolation, PostgreSQL/Alembic, production-grade distributed inference, rate limiting, and deployment hardening are not complete. The dashboard's appointment list and top-level summary now use live SQLite API data; some secondary widgets remain illustrative. The API and audit feed are unauthenticated and intended for local development only. Do not expose this application publicly or connect real clinic systems.
+Authentication, authorization, tenant isolation, PostgreSQL/Alembic, production-grade distributed inference, rate limiting, and deployment hardening are not complete. The React dashboard reads its schedule and top-level counts from the local SQLite database. Assistant proposals and execution results are rendered as readable field summaries rather than raw JSON. The seeded dataset is synthetic and intended for local workflow testing. The API and audit feed are unauthenticated and intended for local development only. Do not expose this application publicly or connect real clinic systems.
 
 See [docs/SECURITY.md](docs/SECURITY.md) and [docs/ROADMAP.md](docs/ROADMAP.md) before running the project.
