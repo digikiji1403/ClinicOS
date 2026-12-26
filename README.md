@@ -43,6 +43,16 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8000/agent/warmup
 
 The first warmup includes model loading; later requests reuse the same in-memory model. The dashboard also has a **Warm up AI** control and displays inference time for each proposal. This reduces avoidable overhead, but generation speed still depends on your GPU, prompt length, and generated token count.
 
+To measure actual latency on your own PC after warmup, open another PowerShell window:
+
+```powershell
+cd "$HOME\Desktop\ClinicOS"
+.venv\Scripts\Activate.ps1
+python -m scripts.benchmark_inference --runs 5
+```
+
+The benchmark reports the one-time model load/warmup separately from steady-state proposal latency. Compare the median across runs; the first request is not representative of normal use.
+
 API docs: http://127.0.0.1:8000/docs
 
 ### 2. Seed the local demo workspace
