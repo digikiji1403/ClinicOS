@@ -181,3 +181,30 @@ def test_model_warmup_endpoint_uses_cached_model(monkeypatch):
         assert response.json()["status"] == "ready"
         assert client.get("/health").json()["model_loaded"] is True
     monkeypatch.setattr(main, "_local_model", None)
+
+
+def test_agent_diagnostics_is_safe_before_model_load(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "_local_model", None)
+    with TestClient(app) as client:
+        response = client.get("/agent/diagnostics")
+        assert response.status_code == 200
+        assert response.json() == {"model_loaded": False, "last_inference": None}
+
+
+def test_agent_profile_uses_model_profile_method(monkeypatch):
+    import app.main as main
+
+    class FakeModel:
+        is_loaded = True
+
+        def profile_prompt(self, message):
+            return {"prompt_tokens": 123, "prefill_ms": 4.5, "message": message}
+
+    monkeypatch.setattr(main, "_local_model", FakeModel())
+    with TestClient(app) as client:
+        response = client.post("/agent/profile", json={"message": "check availability"})
+        assert response.status_code == 200
+        assert response.json()["prompt_tokens"] == 123
+        assert response.json()["message"] == "check availability"
