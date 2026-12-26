@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays,
   Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp,
@@ -15,12 +15,8 @@ type Proposal = {
 type Execution = { status: string; message?: string; result?: unknown; confirmation_token?: string; tool: string };
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-const appointments = [
-  { id: "APT-1048", patient: "Alex Morgan", initials: "AM", doctor: "Dr. Asha Rao", specialty: "General practice", time: "09:00 AM", date: "Today", status: "Checked in", tone: "green" },
-  { id: "APT-1049", patient: "Priya Shah", initials: "PS", doctor: "Dr. Mira Sen", specialty: "Cardiology", time: "09:30 AM", date: "Today", status: "Confirmed", tone: "blue" },
-  { id: "APT-1050", patient: "Jordan Lee", initials: "JL", doctor: "Dr. Kabir Sharma", specialty: "Dermatology", time: "10:15 AM", date: "Today", status: "Arriving", tone: "amber" },
-  { id: "APT-1051", patient: "Rahul Mehta", initials: "RM", doctor: "Dr. Asha Rao", specialty: "General practice", time: "11:00 AM", date: "Today", status: "Confirmed", tone: "blue" },
-];
+type Appointment = { id: number; patient: string; doctor: string; specialty: string; date: string; time: string; status: string };
+type DashboardSummary = { appointments_today: number; patients_total: number; doctors_total: number; upcoming_appointments: number };
 const nav = [
   { label: "Workspace", items: [{ name: "Overview", icon: LayoutDashboard }, { name: "Appointments", icon: CalendarDays }, { name: "Patients", icon: Users }, { name: "Care team", icon: Stethoscope }] },
   { label: "Manage", items: [{ name: "Reports", icon: FileText }, { name: "Activity log", icon: Activity }] },
@@ -35,8 +31,36 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
-  const [mobileNav, setMobileNav] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);\n  const [appointments, setAppointments] = useState<Appointment[]>([]);\n  const [summary, setSummary] = useState<DashboardSummary | null>(null);\n  const [dataLoading, setDataLoading] = useState(true);\n  const [dataError, setDataError] = useState("");
   const today = useMemo(() => new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(new Date()), []);
+
+  useEffect(() => {
+    let active = true;
+    async function loadDashboard() {
+      setDataLoading(true);
+      try {
+        const [appointmentsResponse, summaryResponse] = await Promise.all([
+          fetch(`${API_URL}/appointments`),
+          fetch(`${API_URL}/dashboard/summary`),
+        ]);
+        if (!appointmentsResponse.ok || !summaryResponse.ok) throw new Error("Dashboard data is unavailable.");
+        const [appointmentsPayload, summaryPayload] = await Promise.all([
+          appointmentsResponse.json(), summaryResponse.json(),
+        ]);
+        if (active) {
+          setAppointments(appointmentsPayload.data || []);
+          setSummary(summaryPayload);
+          setDataError("");
+        }
+      } catch (error) {
+        if (active) setDataError(error instanceof Error ? error.message : "Unable to load dashboard data.");
+      } finally {
+        if (active) setDataLoading(false);
+      }
+    }
+    loadDashboard();
+    return () => { active = false; };
+  }, []);
 
   async function checkApi() {
     try {
@@ -88,19 +112,19 @@ function App() {
       <main className="main-area">
         <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{active}</strong></div></div><div className="topbar-actions"><button className="search-trigger" onClick={() => document.getElementById("assistant-input")?.focus()}><Search size={15}/><span>Search anything</span><kbd>⌘ K</kbd></button><button className="icon-button notification"><Bell size={18}/><i/></button><div className="top-avatar">DP</div></div></header>
         <div className="page-content">
-          <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>{active === "Overview" ? "Good morning, Divanshu" : active}</h1><p className="page-subtitle">{active === "Overview" ? "Here’s what’s happening at your clinic today." : `Stay on top of your clinic’s ${active.toLowerCase()}.`}</p></div><div className="heading-actions"><button className="button button-secondary" onClick={checkApi}><span className={`status-dot ${apiOnline === false ? "offline" : ""}`}/>{apiOnline === null ? "Check system" : apiOnline ? "System online" : "API offline"}</button><button className="button button-primary" onClick={() => setActive("Appointments")}><Plus size={16}/> New appointment</button></div></div>
+          <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>{active === "Overview" ? "Your clinic at a glance" : active}</h1><p className="page-subtitle">{active === "Overview" ? "Here’s what’s happening at your clinic today." : `Stay on top of your clinic’s ${active.toLowerCase()}.`}</p></div><div className="heading-actions"><button className="button button-secondary" onClick={checkApi}><span className={`status-dot ${apiOnline === false ? "offline" : ""}`}/>{apiOnline === null ? "Check system" : apiOnline ? "System online" : "API offline"}</button><button className="button button-primary" onClick={() => setActive("Appointments")}><Plus size={16}/> New appointment</button></div></div>
           <section className="metric-grid">
-            <Metric icon={<CalendarCheck size={18}/>} label="Appointments today" value="24" delta="+12.5%" note="vs. yesterday" positive />
-            <Metric icon={<Users size={18}/>} label="Total patients" value="1,284" delta="+8.2%" note="this month" positive />
-            <Metric icon={<Clock3 size={18}/>} label="Avg. wait time" value="12 min" delta="-2.4 min" note="vs. last week" positive />
-            <Metric icon={<Activity size={18}/>} label="Completion rate" value="94.8%" delta="+2.1%" note="vs. last month" positive />
+            <Metric icon={<CalendarCheck size={18}/>} label="Appointments today" value={summary ? String(summary.appointments_today) : "—"} delta="Live" note="from clinic database" positive />
+            <Metric icon={<Users size={18}/>} label="Total patients" value={summary ? summary.patients_total.toLocaleString() : "—"} delta="Live" note="synthetic demo records" positive />
+            <Metric icon={<Clock3 size={18}/>} label="Care team" value={summary ? String(summary.doctors_total) : "—"} delta="Live" note="registered providers" positive />
+            <Metric icon={<Activity size={18}/>} label="Upcoming appointments" value={summary ? String(summary.upcoming_appointments) : "—"} delta="Live" note="scheduled from today" positive />
           </section>
           <div className="content-grid">
             <section className="panel appointments-panel">
               <div className="panel-header"><div><h2>Today’s appointments</h2><p>Your clinic schedule at a glance</p></div><button className="text-button" onClick={() => setActive("Appointments")}>View schedule <ArrowRight size={14}/></button></div>
-              <div className="schedule-toolbar"><div className="date-control"><button><ChevronLeft size={15}/></button><span>December 27, 2026</span><button><ChevronRight size={15}/></button></div><button className="filter-button">All appointments <ChevronDown size={14}/></button></div>
-              <div className="table-wrap"><table><thead><tr><th>Patient</th><th>Provider</th><th>Time</th><th>Status</th><th/></tr></thead><tbody>{appointments.map((a) => <tr key={a.id}><td><div className="patient-cell"><div className="patient-avatar">{a.initials}</div><div><strong>{a.patient}</strong><small>{a.id}</small></div></div></td><td><div className="doctor-cell">{a.doctor}<small>{a.specialty}</small></div></td><td className="time-cell">{a.time}</td><td><span className={`status-pill ${a.tone}`}><i/>{a.status}</span></td><td><button className="row-more"><MoreHorizontal size={17}/></button></td></tr>)}</tbody></table></div>
-              <div className="panel-footer"><span>Showing 4 of 24 appointments</span><button onClick={() => setActive("Appointments")}>See all appointments <ArrowRight size={13}/></button></div>
+              <div className="schedule-toolbar"><div className="date-control"><span>{today}</span></div><button className="filter-button" onClick={() => setActive("Appointments")}>All appointments <ChevronDown size={14}/></button></div>{dataError && <div className="inline-alert error">{dataError}</div>}
+              <div className="table-wrap"><table><thead><tr><th>Patient</th><th>Provider</th><th>Time</th><th>Status</th><th/></tr></thead><tbody>{appointments.slice(0, 6).map((a) => <tr key={a.id}><td><div className="patient-cell"><div className="patient-avatar">{a.patient.split(" ").map(part => part[0]).slice(0, 2).join("")}</div><div><strong>{a.patient}</strong><small>APT-{String(a.id).padStart(4, "0")}</small></div></div></td><td><div className="doctor-cell">{a.doctor}<small>{a.specialty}</small></div></td><td className="time-cell">{a.time}</td><td><span className="status-pill green"><i/>{a.status}</span></td><td><button className="row-more"><MoreHorizontal size={17}/></button></td></tr>)}{!dataLoading && appointments.length === 0 && <tr><td colSpan={5} className="empty-cell">No appointments found. Your schedule is clear.</td></tr>}</tbody></table></div>
+              <div className="panel-footer"><span>{dataLoading ? "Loading appointments…" : `Showing ${Math.min(appointments.length, 6)} of ${appointments.length} appointments`}</span><button onClick={() => setActive("Appointments")}>See all appointments <ArrowRight size={13}/></button></div>
             </section>
             <section className="panel assistant-panel">
               <div className="assistant-heading"><div className="assistant-symbol"><Sparkles size={18}/></div><div><h2>ClinicOS assistant</h2><p>Operations, made conversational</p></div><span className="ai-live"><i/> AI</span></div>
