@@ -15,7 +15,7 @@ from app.schemas import (
     RescheduleAppointmentArgs,
 )
 
-GENERATOR_VERSION = "0.4.0"
+GENERATOR_VERSION = "0.5.0"
 TEMPLATE_PREFIXES = [
     "Please handle this clinic request: ",
     "I would like you to take care of this: ",
@@ -233,8 +233,12 @@ def build_train_augmentation():
         "Please verify {doctor}'s availability for {date} at {time}.",
         "Does {doctor} have any availability at {time} on {date}?",
         "Check the schedule for {doctor} on {date}; I need {time}.",
+        "At {time} on {date}, is {doctor} free?",
+        "I need to know if {doctor} is free at {time} on {date}.",
+        "Please check {doctor} for {date} at {time}.",
+
     ]
-    for i in range(30):
+    for i in range(90):
         d, day, t = i % 3, (i * 2) % 7, (i * 3) % 7
         arguments = {
             "doctor_name": DOCTORS[d],
@@ -276,8 +280,12 @@ def build_train_augmentation():
         "List {patient}'s appointments scheduled for {date}.",
         "What appointments does {patient} have on {date}?",
         "Find the appointment schedule for {patient} on {date}.",
+        "I need the appointments belonging to {patient} for {date}.",
+        "What is on {patient}'s schedule on {date}?",
+        "Look up {patient}; show me their appointments on {date}.",
+
     ]
-    for i in range(20):
+    for i in range(80):
         p, day = i % len(PATIENTS), (i * 3) % len(DATES)
         arguments = {
             "patient_name": PATIENTS[p],
@@ -390,11 +398,11 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
                     handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     manifest = {
-        "dataset_version": "0.4.0",
+        "dataset_version": "0.5.0",
         "generator_version": GENERATOR_VERSION,
         "seed": seed,
         "requested_examples": total,
-        "train_only_augmentation_examples": 70,
+        "train_only_augmentation_examples": 170,
         "actual_examples": len(records),
         "split_strategy": "template suffix 0-7=train, 8=validation, 9=test",
         "split_counts": dict(split_counts),
@@ -406,7 +414,7 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
     data_card = (
-        "# ClinicOS Synthetic Dataset v0.4.0\n\n"
+        "# ClinicOS Synthetic Dataset v0.5.0\n\n"
         "Generated from hand-authored templates and fictional names. No patient records "
         "or external datasets are used. Intended only for clinic-administration tool "
         "routing experiments, not clinical tasks. Prompts include controlled paraphrase variation. Splits are assigned by source template "
