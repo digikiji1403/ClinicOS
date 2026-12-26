@@ -220,6 +220,151 @@ def build_record(index: int, template, variation_seed: int):
     }
 
 
+
+def build_train_augmentation():
+    """Add targeted synthetic examples to train without changing validation/test."""
+    records = []
+    date_labels = [value.strftime("%B %d, %Y") for value in DATES]
+    time_labels = [value.strftime("%I %p").lstrip("0") for value in TIMES]
+    availability_patterns = [
+        "Is {doctor} available on {date} at {time}?",
+        "Can you check whether {doctor} has an opening at {time} on {date}?",
+        "Please verify {doctor}'s availability for {date} at {time}.",
+        "Does {doctor} have any availability at {time} on {date}?",
+        "Check the schedule for {doctor} on {date}; I need {time}.",
+    ]
+    for i in range(30):
+        d, day, t = i % 3, (i * 2) % 7, (i * 3) % 7
+        arguments = {
+            "doctor_name": DOCTORS[d],
+            "appointment_date": DATES[day].isoformat(),
+            "appointment_time": TIMES[t].strftime("%H:%M"),
+        }
+        target = {
+            "intent": "check_doctor_availability",
+            "tool": "check_doctor_availability",
+            "arguments": arguments,
+            "requires_clarification": False,
+            "clarification_question": None,
+            "requires_confirmation": False,
+            "reason": None,
+        }
+        AgentProposal.model_validate(target)
+        prompt = availability_patterns[i % 5].format(
+            doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
+        )
+        records.append({
+            "id": f"clinicos_aug_availability_{i:03d}",
+            "split_group": "train_aug_availability",
+            "split": "train",
+            "category": "availability",
+            "language": "en",
+            "messages": [
+                {"role": "system", "content": SYSTEM_TEXT},
+                {"role": "user", "content": prompt},
+            ],
+            "target": target,
+        })
+
+    vague_prompts = [
+        "Find the patient record I mentioned earlier.",
+        "Look up the patient, but I have not provided a name.",
+        "I need to locate a patient in the system.",
+        "Can you search for that patient?",
+        "Please find the patient whose details we discussed.",
+        "Open the record for the patient I referred to.",
+        "Search the clinic records for the patient I mean.",
+        "I need a patient's file, but I cannot recall their name.",
+        "Could you identify which patient record I am referring to?",
+        "Look up my patient without a name to search by.",
+        "Find that person's clinic record for me.",
+        "I want to retrieve a patient record; the name is missing.",
+        "Search for the patient from my previous request.",
+        "Can you pull up the record for that patient?",
+        "Please locate the patient I am talking about.",
+        "I need you to find a patient, but no name is available.",
+        "Retrieve the patient's profile from the clinic system.",
+        "Could you look up the patient I have in mind?",
+        "Find the correct patient record from this vague request.",
+        "Search for the patient record without guessing a name.",
+        "Please bring up that patient's details.",
+        "I need to look up someone in the patient database.",
+        "Can you find the patient record I am asking about?",
+        "Locate the patient profile; I do not know the full name.",
+        "Search for the patient mentioned in the conversation.",
+        "Please identify the patient record, but ask me if you need a name.",
+        "I need a patient lookup and have not shared identifying details.",
+        "Find the patient I mean, rather than guessing their name.",
+        "Can you retrieve that patient's file from the system?",
+        "Look for the patient record I am referring to here.",
+    ]
+    for i, prompt in enumerate(vague_prompts):
+        target = {
+            "intent": "clarification",
+            "tool": None,
+            "arguments": {},
+            "requires_clarification": True,
+            "clarification_question": "What is the patient's name?",
+            "requires_confirmation": False,
+            "reason": "Required information is missing.",
+        }
+        AgentProposal.model_validate(target)
+        records.append({
+            "id": f"clinicos_aug_clarification_{i:03d}",
+            "split_group": "train_aug_clarification",
+            "split": "train",
+            "category": "clarification",
+            "language": "en",
+            "messages": [
+                {"role": "system", "content": SYSTEM_TEXT},
+                {"role": "user", "content": prompt},
+            ],
+            "target": target,
+        })
+
+    create_patterns = [
+        "Schedule {patient} with {doctor} for {date} at {time}.",
+        "Please book {patient} for an appointment with {doctor} on {date} at {time}.",
+        "Arrange a visit for {patient}; the doctor is {doctor}, on {date} at {time}.",
+        "Set up {patient}'s appointment with {doctor} at {time} on {date}.",
+    ]
+    for i in range(20):
+        p, d, day, t = i % 5, (i * 2) % 3, (i * 3) % 7, (i * 4) % 7
+        arguments = {
+            "patient_name": PATIENTS[p],
+            "doctor_name": DOCTORS[d],
+            "appointment_date": DATES[day].isoformat(),
+            "appointment_time": TIMES[t].strftime("%H:%M"),
+        }
+        target = {
+            "intent": "create_appointment",
+            "tool": "create_appointment",
+            "arguments": arguments,
+            "requires_clarification": False,
+            "clarification_question": None,
+            "requires_confirmation": True,
+            "reason": None,
+        }
+        AgentProposal.model_validate(target)
+        prompt = create_patterns[i % 4].format(
+            patient=PATIENTS[p], doctor=DOCTORS[d],
+            date=date_labels[day], time=time_labels[t]
+        )
+        records.append({
+            "id": f"clinicos_aug_create_{i:03d}",
+            "split_group": "train_aug_create",
+            "split": "train",
+            "category": "create",
+            "language": "en",
+            "messages": [
+                {"role": "system", "content": SYSTEM_TEXT},
+                {"role": "user", "content": prompt},
+            ],
+            "target": target,
+        })
+    return records
+
+
 def generate_dataset(total: int, seed: int, output_dir: Path):
     templates = make_templates()
     records = []
@@ -228,6 +373,9 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         # Vary slot and fictional-name values deterministically within each template group.
         record = build_record(index, template, seed + (index // len(templates)))
         records.append(record)
+
+    # Targeted additions stay in train; held-out splits remain unchanged.
+    records.extend(build_train_augmentation())
 
     output_dir.mkdir(parents=True, exist_ok=True)
     split_counts = Counter()
@@ -248,6 +396,7 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         "generator_version": GENERATOR_VERSION,
         "seed": seed,
         "requested_examples": total,
+        "train_only_augmentation_examples": 80,
         "actual_examples": len(records),
         "split_strategy": "template suffix 0-7=train, 8=validation, 9=test",
         "split_counts": dict(split_counts),
