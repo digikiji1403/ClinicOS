@@ -19,11 +19,17 @@ def main():
             f"Prediction file not found: {args.input}. Run python -m scripts.evaluate first."
         )
 
-    records = [
-        json.loads(line)
-        for line in args.input.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    raw_text = args.input.read_text(encoding="utf-8").strip()
+    decoder = json.JSONDecoder()
+    records = []
+    position = 0
+    while position < len(raw_text):
+        while position < len(raw_text) and raw_text[position].isspace():
+            position += 1
+        if position >= len(raw_text):
+            break
+        record, position = decoder.raw_decode(raw_text, position)
+        records.append(record)
     errors = [record for record in records if not record.get("exact_match", False)]
 
     print(json.dumps({
