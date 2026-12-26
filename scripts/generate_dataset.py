@@ -245,6 +245,13 @@ def build_train_augmentation():
     time_labels = [value.strftime("%I:%M %p").lstrip("0") for value in TIMES]
 
     def add(category, index, prompt, arguments, confirmation=False, clarification=None):
+        # The pair of prefix cycles has a 90-example period, preventing repeated
+        # augmentation prompts even when a core pattern repeats.
+        prompt = (
+            TEMPLATE_PREFIXES[index % len(TEMPLATE_PREFIXES)]
+            + VARIATION_PREFIXES[index % len(VARIATION_PREFIXES)]
+            + prompt
+        )
         if clarification is None:
             tool = {
                 "create": "create_appointment",
@@ -311,7 +318,7 @@ def build_train_augmentation():
         prompt = create_patterns[i % len(create_patterns)].format(
             patient=PATIENTS[p], doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
         )
-        add("create", i, TEMPLATE_PREFIXES[(i * 3) % len(TEMPLATE_PREFIXES)] + prompt, args, True)
+        add("create", i, prompt, args, True)
 
     # RESCHEDULE: explicit IDs, alternate wording, date/time order and time-only changes.
     reschedule_patterns = [
@@ -337,7 +344,7 @@ def build_train_augmentation():
         prompt = reschedule_patterns[i % len(reschedule_patterns)].format(
             id=appointment_id, date=date_labels[day], time=time_labels[t]
         )
-        add("reschedule", i, TEMPLATE_PREFIXES[(i * 5) % len(TEMPLATE_PREFIXES)] + prompt, args, True)
+        add("reschedule", i, prompt, args, True)
 
     # CANCEL: cancellation synonyms and varied appointment-ID presentation.
     cancel_patterns = [
@@ -357,7 +364,7 @@ def build_train_augmentation():
         prompt = cancel_patterns[i % len(cancel_patterns)].format(id=appointment_id)
         add(
             "cancel", i,
-            TEMPLATE_PREFIXES[(i * 7) % len(TEMPLATE_PREFIXES)] + prompt,
+            prompt,
             {"appointment_id": appointment_id}, True,
         )
 
@@ -386,7 +393,7 @@ def build_train_augmentation():
         if mode in ("date", "patient_date", "doctor_date", "all"):
             args["appointment_date"] = DATES[day].isoformat()
         prompt = pattern.format(patient=patient, doctor=doctor, date=date_label)
-        add("list", i, TEMPLATE_PREFIXES[(i * 2) % len(TEMPLATE_PREFIXES)] + prompt, args, False)
+        add("list", i, prompt, args, False)
 
     # AVAILABILITY: time present/absent, titles retained, and reordered phrasing.
     availability_patterns = [
@@ -410,7 +417,7 @@ def build_train_augmentation():
         prompt = pattern.format(
             doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
         )
-        add("availability", i, TEMPLATE_PREFIXES[(i * 3) % len(TEMPLATE_PREFIXES)] + prompt, args, False)
+        add("availability", i, prompt, args, False)
 
     # FIND PATIENT: explicit names in several syntactic positions and lookup verbs.
     find_patterns = [
@@ -430,7 +437,7 @@ def build_train_augmentation():
         prompt = find_patterns[i % len(find_patterns)].format(patient=PATIENTS[p])
         add(
             "find_patient", i,
-            TEMPLATE_PREFIXES[(i * 5) % len(TEMPLATE_PREFIXES)] + prompt,
+            prompt,
             {"name": PATIENTS[p]}, False,
         )
 
@@ -472,7 +479,7 @@ def build_train_augmentation():
         clarification_question = question.format(**values)
         add(
             "clarification", i,
-            TEMPLATE_PREFIXES[(i * 7) % len(TEMPLATE_PREFIXES)] + prompt,
+            prompt,
             {}, False, clarification_question,
         )
 
