@@ -31,6 +31,9 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [modelReady, setModelReady] = useState(false);
+  const [warmingModel, setWarmingModel] = useState(false);
+  const [inferenceMs, setInferenceMs] = useState<number | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [patients, setPatients] = useState<{ id: number; name: string }[]>([]);
@@ -80,13 +83,28 @@ function App() {
   async function checkApi() {
     try {
       const response = await fetch(`${API_URL}/health`);
+      const health = await response.json();
       setApiOnline(response.ok);
-    } catch { setApiOnline(false); }
+      setModelReady(Boolean(health.model_loaded));
+    } catch { setApiOnline(false); setModelReady(false); }
+  }
+
+  async function warmupModel() {
+    if (warmingModel || modelReady) return;
+    setWarmingModel(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/agent/warmup`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not warm up the local model.");
+      setModelReady(true); setApiOnline(true);
+    } catch (e) { setError(e instanceof Error ? e.message : "Model warmup failed."); }
+    finally { setWarmingModel(false); }
   }
 
   async function analyze() {
     if (!query.trim() || busy) return;
     setBusy(true); setError(""); setResult(null); setPending(null); setProposal(null);
+    const startedAt = performance.now();
     try {
       const response = await fetch(`${API_URL}/agent/parse`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -96,7 +114,7 @@ function App() {
       if (!response.ok) throw new Error(data.detail || "The request could not be analyzed.");
       setProposal(data);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to reach ClinicOS API."); }
-    finally { setBusy(false); }
+    finally { setInferenceMs(performance.now() - startedAt); setBusy(false); }
   }
 
   async function runTool(confirmationToken?: string) {
@@ -127,7 +145,7 @@ function App() {
       <main className="main-area">
         <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{active}</strong></div></div><div className="topbar-actions"><button className="search-trigger" onClick={() => document.getElementById("assistant-input")?.focus()}><Search size={15}/><span>Search anything</span><kbd>⌘ K</kbd></button><button className="icon-button notification"><Bell size={18}/><i/></button><div className="top-avatar">DP</div></div></header>
         <div className="page-content">
-          <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>{active === "Overview" ? "Your clinic at a glance" : active}</h1><p className="page-subtitle">{active === "Overview" ? "Here’s what’s happening at your clinic today." : `Stay on top of your clinic’s ${active.toLowerCase()}.`}</p></div><div className="heading-actions"><button className="button button-secondary" onClick={checkApi}><span className={`status-dot ${apiOnline === false ? "offline" : ""}`}/>{apiOnline === null ? "Check system" : apiOnline ? "System online" : "API offline"}</button><button className="button button-primary" onClick={() => setActive("Appointments")}><Plus size={16}/> New appointment</button></div></div>
+          <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>{active === "Overview" ? "Your clinic at a glance" : active}</h1><p className="page-subtitle">{active === "Overview" ? "Here’s what’s happening at your clinic today." : `Stay on top of your clinic’s ${active.toLowerCase()}.`}</p></div><div className="heading-actions"><button className="button button-secondary" onClick={checkApi}><span className={`status-dot ${apiOnline === false ? "offline" : ""}`}/>{apiOnline === null ? "Check system" : apiOnline ? "System online" : "API offline"}</button><button className="button button-secondary" onClick={warmupModel} disabled={warmingModel || modelReady}>{warmingModel ? <LoaderCircle size={14} className="spin"/> : <Sparkles size={14}/>} {modelReady ? "AI model ready" : warmingModel ? "Loading model…" : "Warm up AI"}</button><button className="button button-primary" onClick={() => setActive("Appointments")}><Plus size={16}/> New appointment</button></div></div>
           {active === "Overview" && <><section className="metric-grid">
             <Metric icon={<CalendarCheck size={18}/>} label="Appointments today" value={summary ? String(summary.appointments_today) : "—"} delta="Live" note="from clinic database" positive />
             <Metric icon={<Users size={18}/>} label="Total patients" value={summary ? summary.patients_total.toLocaleString() : "—"} delta="Live" note="synthetic demo records" positive />
@@ -147,7 +165,7 @@ function App() {
               <div className="suggestion-list"><button onClick={() => setQuery("Show me all appointments for February 12, 2027.")}> <CalendarDays size={15}/> View appointments <ArrowUpRight size={13}/></button><button onClick={() => setQuery("Check Dr. Asha Rao's availability for tomorrow.")}><Clock3 size={15}/> Check provider availability <ArrowUpRight size={13}/></button><button onClick={() => setQuery("Find the patient record for Alex Morgan.")}><UserRound size={15}/> Find a patient <ArrowUpRight size={13}/></button></div>
               <div className="assistant-composer"><textarea id="assistant-input" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); analyze(); } }} placeholder="Tell me what needs to get done..." rows={3}/><div className="composer-bottom"><span><ShieldCheck size={13}/> Actions are validated before execution</span><button disabled={!query.trim() || busy} onClick={analyze}>{busy ? <LoaderCircle size={16} className="spin"/> : <Send size={15}/>}<span>{busy ? "Working" : "Ask"}</span></button></div></div>
               {error && <div className="inline-alert error"><AlertCircle size={15}/>{error}</div>}
-              {proposal && <div className="proposal-card"><div className="proposal-title"><strong><CheckCircle2 size={15}/> Proposed action</strong><button onClick={() => { setProposal(null); setPending(null); setResult(null); }}><X size={15}/></button></div><div className="proposal-field"><small>Intent</small><strong>{proposal.intent.replace(/_/g, " ")}</strong></div><div className="proposal-field"><small>Tool arguments</small><div className="detail-grid">{Object.entries(proposal.arguments).map(([key, value]) => <div className="detail-item" key={key}><small>{key.replace(/_/g, " ")}</small><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div></div>{proposal.requires_clarification ? <div className="inline-alert warning">{proposal.clarification_question || "More information is required."}</div> : <div className="proposal-actions">{pending ? <><p>Review the exact action before confirming.</p><button className="button button-primary full" disabled={busy} onClick={() => runTool(pending.confirmation_token)}><Check size={15}/> Confirm and execute</button><button className="button button-secondary full" onClick={() => setPending(null)}>Cancel</button></> : result ? <div className="inline-alert success"><CheckCircle2 size={15}/> {result.status === "success" ? "Action completed successfully." : result.message || result.status}{Array.isArray(result.result) ? <div className="result-records">{result.result.slice(0, 6).map((record, index) => <div className="result-record" key={index}><small>Record {index + 1}</small>{Object.entries(record as Record<string, unknown>).map(([key, value]) => <div key={key}><span>{key.replace(/_/g, " ")}</span><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div>)}</div> : <div className="result-details">{Object.entries((result.result && typeof result.result === "object" ? result.result : result) as Record<string, unknown>).map(([key, value]) => <div key={key}><span>{key.replace(/_/g, " ")}</span><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div>}</div> : <button className="button button-primary full" disabled={busy} onClick={() => runTool()}>{proposal.requires_confirmation ? "Prepare confirmation" : "Run read-only action"} <ArrowRight size={15}/></button>}</div>}</div>}
+              {proposal && <div className="proposal-card"><div className="proposal-title"><strong><CheckCircle2 size={15}/> Proposed action</strong><span className="proposal-latency">{inferenceMs === null ? "" : `${(inferenceMs / 1000).toFixed(1)}s`}</span><button onClick={() => { setProposal(null); setPending(null); setResult(null); }}><X size={15}/></button></div><div className="proposal-field"><small>Intent</small><strong>{proposal.intent.replace(/_/g, " ")}</strong></div><div className="proposal-field"><small>Tool arguments</small><div className="detail-grid">{Object.entries(proposal.arguments).map(([key, value]) => <div className="detail-item" key={key}><small>{key.replace(/_/g, " ")}</small><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div></div>{proposal.requires_clarification ? <div className="inline-alert warning">{proposal.clarification_question || "More information is required."}</div> : <div className="proposal-actions">{pending ? <><p>Review the exact action before confirming.</p><button className="button button-primary full" disabled={busy} onClick={() => runTool(pending.confirmation_token)}><Check size={15}/> Confirm and execute</button><button className="button button-secondary full" onClick={() => setPending(null)}>Cancel</button></> : result ? <div className="inline-alert success"><CheckCircle2 size={15}/> {result.status === "success" ? "Action completed successfully." : result.message || result.status}{Array.isArray(result.result) ? <div className="result-records">{result.result.slice(0, 6).map((record, index) => <div className="result-record" key={index}><small>Record {index + 1}</small>{Object.entries(record as Record<string, unknown>).map(([key, value]) => <div key={key}><span>{key.replace(/_/g, " ")}</span><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div>)}</div> : <div className="result-details">{Object.entries((result.result && typeof result.result === "object" ? result.result : result) as Record<string, unknown>).map(([key, value]) => <div key={key}><span>{key.replace(/_/g, " ")}</span><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div>}</div> : <button className="button button-primary full" disabled={busy} onClick={() => runTool()}>{proposal.requires_confirmation ? "Prepare confirmation" : "Run read-only action"} <ArrowRight size={15}/></button>}</div>}</div>}
               <div className="assistant-footnote">ClinicOS can only perform administrative tasks. No clinical recommendations.</div>
             </section>
           </div>
