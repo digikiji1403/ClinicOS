@@ -151,6 +151,15 @@ def main():
         if input_ids and input_ids[-1] == tokenizer.eos_token_id:
             labels[-1] = input_ids[-1]
 
+        if len(input_ids) > args.max_length and any(
+            label != -100 for label in labels[args.max_length:]
+        ):
+            raise ValueError(
+                f"Example {record['id']} would have its supervised target truncated "
+                f"at max_length={args.max_length}. Increase --max-length so the full "
+                "JSON target is included; partial-target training is not allowed."
+            )
+
         input_ids = input_ids[:args.max_length]
         labels = labels[:args.max_length]
         if all(label == -100 for label in labels):
