@@ -28,7 +28,7 @@ def main():
             position += 1
         # Older evaluation runs wrote the two literal characters "\\n"
         # between JSON objects instead of real newline separators.
-        if raw_text.startswith(r"\\n", position):
+        if raw_text.startswith(r"\n", position):
             position += 2
             continue
         if position >= len(raw_text):
