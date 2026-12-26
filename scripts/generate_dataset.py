@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 from collections import Counter
 from datetime import date, time
@@ -15,7 +16,7 @@ from app.schemas import (
     RescheduleAppointmentArgs,
 )
 
-GENERATOR_VERSION = "0.5.0"
+GENERATOR_VERSION = "1.0.0"
 TEMPLATE_PREFIXES = [
     "Please handle this clinic request: ",
     "I would like you to take care of this: ",
@@ -238,7 +239,7 @@ def build_train_augmentation():
         "Please check {doctor} for {date} at {time}.",
 
     ]
-    for i in range(90):
+    for i in range(60):
         d, day, t = i % 3, (i * 2) % 7, (i * 3) % 7
         arguments = {
             "doctor_name": DOCTORS[d],
@@ -258,7 +259,7 @@ def build_train_augmentation():
         prompt = (
             TEMPLATE_PREFIXES[i % len(TEMPLATE_PREFIXES)]
             + VARIATION_PREFIXES[(i * 3) % len(VARIATION_PREFIXES)]
-            + availability_patterns[i % 5].format(
+            + availability_patterns[i % len(availability_patterns)].format(
                 doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
             )
         )
@@ -285,7 +286,7 @@ def build_train_augmentation():
         "Look up {patient}; show me their appointments on {date}.",
 
     ]
-    for i in range(80):
+    for i in range(60):
         p, day = i % len(PATIENTS), (i * 3) % len(DATES)
         arguments = {
             "patient_name": PATIENTS[p],
@@ -368,6 +369,95 @@ def build_train_augmentation():
             ],
             "target": target,
         })
+
+    reschedule_patterns = [
+        "Move appointment #{appointment_id} to {date} at {time}.",
+        "Reschedule booking #{appointment_id}; the new slot is {date} at {time}.",
+        "Change appointment #{appointment_id} to {time} on {date}.",
+        "Please shift appointment #{appointment_id} to {date}, {time}.",
+    ]
+    for i in range(20):
+        appointment_id = 1001 + (i % 30)
+        day, t = (i * 2) % len(DATES), (i * 3) % len(TIMES)
+        arguments = {
+            "appointment_id": appointment_id,
+            "new_date": DATES[day].isoformat(),
+            "new_time": TIMES[t].strftime("%H:%M"),
+        }
+        target = {
+            "intent": "reschedule_appointment", "tool": "reschedule_appointment",
+            "arguments": arguments, "requires_clarification": False,
+            "clarification_question": None, "requires_confirmation": True, "reason": None,
+        }
+        AgentProposal.model_validate(target)
+        prompt = (
+            TEMPLATE_PREFIXES[(i * 3) % len(TEMPLATE_PREFIXES)]
+            + VARIATION_PREFIXES[(i * 5) % len(VARIATION_PREFIXES)]
+            + reschedule_patterns[i % len(reschedule_patterns)].format(
+                appointment_id=appointment_id, date=date_labels[day], time=time_labels[t]
+            )
+        )
+        records.append({
+            "id": f"clinicos_aug_reschedule_{i:03d}", "split_group": "train_aug_reschedule",
+            "split": "train", "category": "reschedule", "language": "en",
+            "messages": [{"role": "system", "content": SYSTEM_TEXT}, {"role": "user", "content": prompt}],
+            "target": target,
+        })
+
+    cancel_patterns = [
+        "Cancel appointment #{appointment_id}.",
+        "Please remove booking #{appointment_id} from the schedule.",
+        "I need to cancel appointment number {appointment_id}.",
+        "Delete appointment #{appointment_id}, please.",
+    ]
+    for i in range(20):
+        appointment_id = 1001 + (i % 30)
+        arguments = {"appointment_id": appointment_id}
+        target = {
+            "intent": "cancel_appointment", "tool": "cancel_appointment",
+            "arguments": arguments, "requires_clarification": False,
+            "clarification_question": None, "requires_confirmation": True, "reason": None,
+        }
+        AgentProposal.model_validate(target)
+        prompt = (
+            TEMPLATE_PREFIXES[(i * 7) % len(TEMPLATE_PREFIXES)]
+            + VARIATION_PREFIXES[(i * 2) % len(VARIATION_PREFIXES)]
+            + cancel_patterns[i % len(cancel_patterns)].format(appointment_id=appointment_id)
+        )
+        records.append({
+            "id": f"clinicos_aug_cancel_{i:03d}", "split_group": "train_aug_cancel",
+            "split": "train", "category": "cancel", "language": "en",
+            "messages": [{"role": "system", "content": SYSTEM_TEXT}, {"role": "user", "content": prompt}],
+            "target": target,
+        })
+
+    find_patterns = [
+        "Find the patient record for {patient}.",
+        "Look up the patient named {patient}.",
+        "Open the clinic record belonging to {patient}.",
+        "Search for {patient} in the patient records.",
+    ]
+    for i in range(20):
+        patient = PATIENTS[(i * 2) % len(PATIENTS)]
+        arguments = {"name": patient}
+        target = {
+            "intent": "find_patient", "tool": "find_patient",
+            "arguments": arguments, "requires_clarification": False,
+            "clarification_question": None, "requires_confirmation": False, "reason": None,
+        }
+        AgentProposal.model_validate(target)
+        prompt = (
+            TEMPLATE_PREFIXES[(i * 5) % len(TEMPLATE_PREFIXES)]
+            + VARIATION_PREFIXES[(i * 3) % len(VARIATION_PREFIXES)]
+            + find_patterns[i % len(find_patterns)].format(patient=patient)
+        )
+        records.append({
+            "id": f"clinicos_aug_find_patient_{i:03d}", "split_group": "train_aug_find_patient",
+            "split": "train", "category": "find_patient", "language": "en",
+            "messages": [{"role": "system", "content": SYSTEM_TEXT}, {"role": "user", "content": prompt}],
+            "target": target,
+        })
+
     return records
 
 
@@ -398,23 +488,27 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
                     handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     manifest = {
-        "dataset_version": "0.5.0",
+        "dataset_version": "1.0.0",
         "generator_version": GENERATOR_VERSION,
         "seed": seed,
         "requested_examples": total,
-        "train_only_augmentation_examples": 170,
+        "train_only_augmentation_examples": 200,
         "actual_examples": len(records),
         "split_strategy": "template suffix 0-7=train, 8=validation, 9=test",
         "split_counts": dict(split_counts),
         "category_counts": dict(category_counts),
         "synthetic_data_only": True,
-        "note": "Template-group split plus controlled prompt variants; run quality gate to verify no prompt leakage.",
+        "note": "Frozen candidate dataset v1.0.0. Train-only augmentation improves slot coverage while validation/test remain untouched.",
+    }
+    manifest["file_sha256"] = {
+        f"{split}.jsonl": hashlib.sha256((output_dir / f"{split}.jsonl").read_bytes()).hexdigest()
+        for split in ("train", "validation", "test")
     }
     (output_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
     data_card = (
-        "# ClinicOS Synthetic Dataset v0.5.0\n\n"
+        "# ClinicOS Synthetic Dataset v1.0.0\n\n"
         "Generated from hand-authored templates and fictional names. No patient records "
         "or external datasets are used. Intended only for clinic-administration tool "
         "routing experiments, not clinical tasks. Prompts include controlled paraphrase variation. Splits are assigned by source template "
