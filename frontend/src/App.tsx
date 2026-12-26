@@ -31,7 +31,11 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
-  const [mobileNav, setMobileNav] = useState(false);\n  const [appointments, setAppointments] = useState<Appointment[]>([]);\n  const [summary, setSummary] = useState<DashboardSummary | null>(null);\n  const [dataLoading, setDataLoading] = useState(true);\n  const [dataError, setDataError] = useState("");
+  const [mobileNav, setMobileNav] = useState(false);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [dataLoading, setDataLoading] = useState(true);
+  const [dataError, setDataError] = useState("");
   const today = useMemo(() => new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(new Date()), []);
 
   useEffect(() => {
