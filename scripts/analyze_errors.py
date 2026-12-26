@@ -26,6 +26,11 @@ def main():
     while position < len(raw_text):
         while position < len(raw_text) and raw_text[position].isspace():
             position += 1
+        # Older evaluation runs wrote the two literal characters "\\n"
+        # between JSON objects instead of real newline separators.
+        if raw_text.startswith(r"\\n", position):
+            position += 2
+            continue
         if position >= len(raw_text):
             break
         record, position = decoder.raw_decode(raw_text, position)
