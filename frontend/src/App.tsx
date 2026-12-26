@@ -1,0 +1,133 @@
+import { useMemo, useState } from "react";
+import {
+  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays,
+  Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp,
+  Clock3, Command, FileText, LayoutDashboard, Menu, MessageSquareText,
+  MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Stethoscope,
+  Users, X, LoaderCircle, AlertCircle, Send, CalendarCheck, UserRound,
+} from "lucide-react";
+
+type Proposal = {
+  intent: string; tool: string | null; arguments: Record<string, unknown>;
+  requires_clarification: boolean; clarification_question?: string | null;
+  requires_confirmation: boolean; reason?: string | null;
+};
+type Execution = { status: string; message?: string; result?: unknown; confirmation_token?: string; tool: string };
+
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const appointments = [
+  { id: "APT-1048", patient: "Alex Morgan", initials: "AM", doctor: "Dr. Asha Rao", specialty: "General practice", time: "09:00 AM", date: "Today", status: "Checked in", tone: "green" },
+  { id: "APT-1049", patient: "Priya Shah", initials: "PS", doctor: "Dr. Mira Sen", specialty: "Cardiology", time: "09:30 AM", date: "Today", status: "Confirmed", tone: "blue" },
+  { id: "APT-1050", patient: "Jordan Lee", initials: "JL", doctor: "Dr. Kabir Sharma", specialty: "Dermatology", time: "10:15 AM", date: "Today", status: "Arriving", tone: "amber" },
+  { id: "APT-1051", patient: "Rahul Mehta", initials: "RM", doctor: "Dr. Asha Rao", specialty: "General practice", time: "11:00 AM", date: "Today", status: "Confirmed", tone: "blue" },
+];
+const nav = [
+  { label: "Workspace", items: [{ name: "Overview", icon: LayoutDashboard }, { name: "Appointments", icon: CalendarDays }, { name: "Patients", icon: Users }, { name: "Care team", icon: Stethoscope }] },
+  { label: "Manage", items: [{ name: "Reports", icon: FileText }, { name: "Activity log", icon: Activity }] },
+];
+
+function App() {
+  const [active, setActive] = useState("Overview");
+  const [query, setQuery] = useState("");
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [pending, setPending] = useState<Execution | null>(null);
+  const [result, setResult] = useState<Execution | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [mobileNav, setMobileNav] = useState(false);
+  const today = useMemo(() => new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(new Date()), []);
+
+  async function checkApi() {
+    try {
+      const response = await fetch(`${API_URL}/health`);
+      setApiOnline(response.ok);
+    } catch { setApiOnline(false); }
+  }
+
+  async function analyze() {
+    if (!query.trim() || busy) return;
+    setBusy(true); setError(""); setResult(null); setPending(null); setProposal(null);
+    try {
+      const response = await fetch(`${API_URL}/agent/parse`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: query.trim() }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "The request could not be analyzed.");
+      setProposal(data);
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to reach ClinicOS API."); }
+    finally { setBusy(false); }
+  }
+
+  async function runTool(confirmationToken?: string) {
+    if (!proposal?.tool || busy) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/tools/execute`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tool: proposal.tool, arguments: proposal.arguments, ...(confirmationToken ? { confirmation_token: confirmationToken } : {}) }),
+      });
+      const data: Execution = await response.json();
+      if (!response.ok) throw new Error(data.message || "Tool execution failed.");
+      if (data.status === "confirmation_required") setPending(data);
+      else { setResult(data); setPending(null); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Tool execution failed."); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
+        <div className="brand"><div className="brand-mark"><Activity size={19} strokeWidth={2.5} /></div><span>clinic<span className="brand-light">OS</span></span><button className="mobile-close" onClick={() => setMobileNav(false)}><X size={18}/></button></div>
+        <button className="workspace-switch"><div className="workspace-avatar">N</div><div className="workspace-copy"><strong>Northstar Clinic</strong><small>Workspace</small></div><ChevronDown size={15}/></button>
+        {nav.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => <button key={item.name} onClick={() => { setActive(item.name); setMobileNav(false); }} className={`nav-item ${active === item.name ? "active" : ""}`}><item.icon size={17}/><span>{item.name}</span>{item.name === "Appointments" && <span className="nav-count">8</span>}</button>)}</div>)}
+        <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><CircleHelp size={17}/></div><strong>Need a hand?</strong><p>Explore the ClinicOS quick guide.</p><button onClick={() => setActive("Help")}>View help <ArrowRight size={13}/></button></div><button className="nav-item"><Settings2 size={17}/><span>Settings</span></button><div className="profile"><div className="profile-avatar">DP</div><div className="profile-copy"><strong>Demo Practitioner</strong><small>Clinic administrator</small></div><MoreHorizontal size={18}/></div></div>
+      </aside>
+      {mobileNav && <button aria-label="Close navigation" className="mobile-backdrop" onClick={() => setMobileNav(false)} />}
+      <main className="main-area">
+        <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{active}</strong></div></div><div className="topbar-actions"><button className="search-trigger" onClick={() => document.getElementById("assistant-input")?.focus()}><Search size={15}/><span>Search anything</span><kbd>⌘ K</kbd></button><button className="icon-button notification"><Bell size={18}/><i/></button><div className="top-avatar">DP</div></div></header>
+        <div className="page-content">
+          <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>{active === "Overview" ? "Good morning, Divanshu" : active}</h1><p className="page-subtitle">{active === "Overview" ? "Here’s what’s happening at your clinic today." : `Stay on top of your clinic’s ${active.toLowerCase()}.`}</p></div><div className="heading-actions"><button className="button button-secondary" onClick={checkApi}><span className={`status-dot ${apiOnline === false ? "offline" : ""}`}/>{apiOnline === null ? "Check system" : apiOnline ? "System online" : "API offline"}</button><button className="button button-primary" onClick={() => setActive("Appointments")}><Plus size={16}/> New appointment</button></div></div>
+          <section className="metric-grid">
+            <Metric icon={<CalendarCheck size={18}/>} label="Appointments today" value="24" delta="+12.5%" note="vs. yesterday" positive />
+            <Metric icon={<Users size={18}/>} label="Total patients" value="1,284" delta="+8.2%" note="this month" positive />
+            <Metric icon={<Clock3 size={18}/>} label="Avg. wait time" value="12 min" delta="-2.4 min" note="vs. last week" positive />
+            <Metric icon={<Activity size={18}/>} label="Completion rate" value="94.8%" delta="+2.1%" note="vs. last month" positive />
+          </section>
+          <div className="content-grid">
+            <section className="panel appointments-panel">
+              <div className="panel-header"><div><h2>Today’s appointments</h2><p>Your clinic schedule at a glance</p></div><button className="text-button" onClick={() => setActive("Appointments")}>View schedule <ArrowRight size={14}/></button></div>
+              <div className="schedule-toolbar"><div className="date-control"><button><ChevronLeft size={15}/></button><span>December 27, 2026</span><button><ChevronRight size={15}/></button></div><button className="filter-button">All appointments <ChevronDown size={14}/></button></div>
+              <div className="table-wrap"><table><thead><tr><th>Patient</th><th>Provider</th><th>Time</th><th>Status</th><th/></tr></thead><tbody>{appointments.map((a) => <tr key={a.id}><td><div className="patient-cell"><div className="patient-avatar">{a.initials}</div><div><strong>{a.patient}</strong><small>{a.id}</small></div></div></td><td><div className="doctor-cell">{a.doctor}<small>{a.specialty}</small></div></td><td className="time-cell">{a.time}</td><td><span className={`status-pill ${a.tone}`}><i/>{a.status}</span></td><td><button className="row-more"><MoreHorizontal size={17}/></button></td></tr>)}</tbody></table></div>
+              <div className="panel-footer"><span>Showing 4 of 24 appointments</span><button onClick={() => setActive("Appointments")}>See all appointments <ArrowRight size={13}/></button></div>
+            </section>
+            <section className="panel assistant-panel">
+              <div className="assistant-heading"><div className="assistant-symbol"><Sparkles size={18}/></div><div><h2>ClinicOS assistant</h2><p>Operations, made conversational</p></div><span className="ai-live"><i/> AI</span></div>
+              <div className="assistant-intro"><div className="assistant-orb"><Sparkles size={23}/></div><h3>How can I help today?</h3><p>Ask me to manage appointments, find patient records, or check provider availability.</p></div>
+              <div className="suggestion-list"><button onClick={() => setQuery("Show me all appointments for February 12, 2027.")}> <CalendarDays size={15}/> View appointments <ArrowUpRight size={13}/></button><button onClick={() => setQuery("Check Dr. Asha Rao's availability for tomorrow.")}><Clock3 size={15}/> Check provider availability <ArrowUpRight size={13}/></button><button onClick={() => setQuery("Find the patient record for Alex Morgan.")}><UserRound size={15}/> Find a patient <ArrowUpRight size={13}/></button></div>
+              <div className="assistant-composer"><textarea id="assistant-input" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); analyze(); } }} placeholder="Tell me what needs to get done..." rows={3}/><div className="composer-bottom"><span><ShieldCheck size={13}/> Actions are validated before execution</span><button disabled={!query.trim() || busy} onClick={analyze}>{busy ? <LoaderCircle size={16} className="spin"/> : <Send size={15}/>}<span>{busy ? "Working" : "Ask"}</span></button></div></div>
+              {error && <div className="inline-alert error"><AlertCircle size={15}/>{error}</div>}
+              {proposal && <div className="proposal-card"><div className="proposal-title"><strong><CheckCircle2 size={15}/> Proposed action</strong><button onClick={() => { setProposal(null); setPending(null); setResult(null); }}><X size={15}/></button></div><div className="proposal-field"><small>Intent</small><strong>{proposal.intent.replaceAll("_", " ")}</strong></div><div className="proposal-field"><small>Tool arguments</small><pre>{JSON.stringify(proposal.arguments, null, 2)}</pre></div>{proposal.requires_clarification ? <div className="inline-alert warning">{proposal.clarification_question || "More information is required."}</div> : <div className="proposal-actions">{pending ? <><p>Review the exact action before confirming.</p><button className="button button-primary full" disabled={busy} onClick={() => runTool(pending.confirmation_token)}><Check size={15}/> Confirm and execute</button><button className="button button-secondary full" onClick={() => setPending(null)}>Cancel</button></> : result ? <div className="inline-alert success"><CheckCircle2 size={15}/> {result.status === "success" ? "Action completed successfully." : result.message || result.status}<pre>{JSON.stringify(result.result ?? result, null, 2)}</pre></div> : <button className="button button-primary full" disabled={busy} onClick={() => runTool()}>{proposal.requires_confirmation ? "Prepare confirmation" : "Run read-only action"} <ArrowRight size={15}/></button>}</div>}</div>}
+              <div className="assistant-footnote">ClinicOS can only perform administrative tasks. No clinical recommendations.</div>
+            </section>
+          </div>
+          <div className="lower-grid"><section className="panel activity-panel"><div className="panel-header"><div><h2>Recent activity</h2><p>Latest updates across your workspace</p></div><button className="icon-button subtle"><MoreHorizontal size={18}/></button></div><ActivityItem icon={<CalendarCheck size={16}/>} title="Appointment confirmed" detail="Alex Morgan · Dr. Asha Rao" time="8:42 AM" /><ActivityItem icon={<UserRound size={16}/>} title="New patient added" detail="Jordan Lee · Patient records" time="8:16 AM" /><ActivityItem icon={<CheckCircle2 size={16}/>} title="Appointment completed" detail="Priya Shah · Dr. Mira Sen" time="Yesterday" /></section><section className="panel team-panel"><div className="panel-header"><div><h2>Care team</h2><p>Provider availability today</p></div><button className="text-button" onClick={() => setActive("Care team")}>View team <ArrowRight size={14}/></button></div><TeamMember initials="AR" name="Dr. Asha Rao" role="General practice" status="Available" tone="green"/><TeamMember initials="MS" name="Dr. Mira Sen" role="Cardiology" status="In consultation" tone="amber"/><TeamMember initials="KS" name="Dr. Kabir Sharma" role="Dermatology" status="Available" tone="green"/></section></div>
+          <footer className="page-footer"><span>© 2026 ClinicOS</span><span><ShieldCheck size={13}/> Secure workspace <i/> Built for better clinic operations</span></footer>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function Metric({ icon, label, value, delta, note, positive }: { icon: React.ReactNode; label: string; value: string; delta: string; note: string; positive?: boolean }) {
+  return <div className="metric-card"><div className="metric-top"><div className="metric-icon">{icon}</div><button className="row-more"><MoreHorizontal size={17}/></button></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-bottom"><span className={positive ? "delta-positive" : "delta-negative"}>{positive ? <ArrowUpRight size={13}/> : <ArrowDownRight size={13}/>} {delta}</span><span>{note}</span></div></div>;
+}
+function ActivityItem({ icon, title, detail, time }: { icon: React.ReactNode; title: string; detail: string; time: string }) {
+  return <div className="activity-row"><div className="activity-icon">{icon}</div><div className="activity-copy"><strong>{title}</strong><small>{detail}</small></div><time>{time}</time></div>;
+}
+function TeamMember({ initials, name, role, status, tone }: { initials: string; name: string; role: string; status: string; tone: string }) {
+  return <div className="team-row"><div className="team-avatar">{initials}</div><div className="team-copy"><strong>{name}</strong><small>{role}</small></div><span className={`team-status ${tone}`}><i/>{status}</span></div>;
+}
+
+export default App;
