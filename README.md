@@ -19,7 +19,7 @@ ClinicOS is an AI-assisted clinic operations workspace. It turns natural-languag
 - `tests/`: API, agent, model, and dataset tests.
 - `docs/`: security boundaries, engineering roadmap, and fine-tuning methodology.
 
-The fine-tuned Qwen3-1.7B LoRA adapter is stored locally at `artifacts/clinicos-qwen3-final/adapter` and is intentionally not committed to Git.
+The fine-tuned Qwen3-1.7B LoRA adapter is stored locally at `artifacts/clinicos-qwen3-final/adapter` and is intentionally not committed to Git. The loader also accepts a Hugging Face adapter repository ID in `CLINICOS_ADAPTER_PATH`. After you publish the adapter, set that variable to your `owner/repository` ID; set `HF_TOKEN` only if the base model or adapter repository is private. Keep tokens in your local `.env` and never commit them.
 
 ## Run locally (Windows PowerShell)
 
