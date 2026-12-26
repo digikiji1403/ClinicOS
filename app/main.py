@@ -177,6 +177,25 @@ def get_local_model():
     return _local_model
 
 
+
+@app.post("/agent/profile")
+def profile_agent_prompt(request: AgentMessageRequest):
+    """Run an explicit diagnostic prompt pass to estimate prefill cost."""
+    try:
+        return get_local_model().profile_prompt(request.message)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/agent/diagnostics")
+def get_agent_diagnostics():
+    model = _local_model
+    return {
+        "model_loaded": bool(model and model.is_loaded),
+        "last_inference": model.last_inference_stats if model and model.is_loaded else None,
+    }
+
+
 @app.post("/agent/warmup")
 def warmup_agent():
     """Explicitly load and warm the local model before a live demo."""
