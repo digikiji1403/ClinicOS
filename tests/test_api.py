@@ -109,3 +109,43 @@ def test_confirmation_token_is_bound_to_exact_action_and_single_use():
             "arguments": original_arguments
         })
         assert replay.json()["status"] == "error"
+
+
+def test_confirmation_is_stored_as_hash_and_consumed_once():
+    from app.database import create_confirmation, consume_confirmation, get_connection
+
+    arguments = {"appointment_id": 1001, "new_date": "2027-02-12", "new_time": "09:00"}
+    token = "test-persistent-confirmation-token"
+    create_confirmation(token, "reschedule_appointment", arguments)
+
+    with get_connection() as conn:
+        row = conn.execute("SELECT token_hash FROM confirmation_tokens").fetchone()
+        assert row is not None
+        assert row["token_hash"] != token
+
+    assert consume_confirmation(token, "reschedule_appointment", arguments) is True
+    assert consume_confirmation(token, "reschedule_appointment", arguments) is False
+
+
+def test_mismatched_confirmation_attempt_consumes_token():
+    from app.database import create_confirmation, consume_confirmation
+
+    token = "test-mismatch-confirmation-token"
+    arguments = {"appointment_id": 1001, "new_date": "2027-02-12", "new_time": "09:00"}
+    create_confirmation(token, "reschedule_appointment", arguments)
+
+    assert consume_confirmation(
+        token, "reschedule_appointment",
+        {"appointment_id": 1001, "new_date": "2027-02-12", "new_time": "10:00"},
+    ) is False
+    assert consume_confirmation(token, "reschedule_appointment", arguments) is False
+
+
+def test_audit_events_endpoint_records_tool_activity():
+    from app.database import record_audit_event
+
+    record_audit_event("test_event", "list_appointments", "success", {"source": "test"})
+    with TestClient(app) as client:
+        response = client.get("/audit-events?limit=10")
+        assert response.status_code == 200
+        assert response.json()["data"][0]["event_type"] == "test_event"
