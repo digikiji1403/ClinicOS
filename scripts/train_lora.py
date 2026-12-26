@@ -90,7 +90,7 @@ def main():
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    model_kwargs = {"device_map": "auto"}
+    model_kwargs = {"device_map": "auto", "use_kernels": False}
     if args.load_in_4bit:
         from transformers import BitsAndBytesConfig
         quantization = BitsAndBytesConfig(
@@ -101,7 +101,7 @@ def main():
         )
         model_kwargs["quantization_config"] = quantization
     else:
-        model_kwargs["torch_dtype"] = torch.float16 if torch.cuda.is_available() else torch.float32
+        model_kwargs["dtype"] = torch.float16 if torch.cuda.is_available() else torch.float32
 
     model = AutoModelForCausalLM.from_pretrained(args.model, **model_kwargs)
     if args.load_in_4bit:
