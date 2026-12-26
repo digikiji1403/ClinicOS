@@ -33,6 +33,16 @@ $env:CLINICOS_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 uvicorn app.main:app --reload
 ```
 
+The local inference path automatically uses CUDA FP16 when an NVIDIA GPU is available, PyTorch SDPA attention, and KV caching. Structured proposals default to a 192-token generation budget (`CLINICOS_MAX_NEW_TOKENS`); increase it only if you observe truncated model outputs. CPU-only systems fall back to FP32.
+
+After the API starts, warm the model once before a demo (this loads the weights and runs a tiny forward pass):
+
+```powershell
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/agent/warmup
+```
+
+The first warmup includes model loading; later requests reuse the same in-memory model. The dashboard also has a **Warm up AI** control and displays inference time for each proposal. This reduces avoidable overhead, but generation speed still depends on your GPU, prompt length, and generated token count.
+
 API docs: http://127.0.0.1:8000/docs
 
 ### 2. Seed the local demo workspace
@@ -81,6 +91,7 @@ python -m streamlit run ui/streamlit_app.py
 - `GET /doctors`
 - `GET /dashboard/summary`
 - `GET /audit-events`
+- `POST /agent/warmup` (load and warm the local model before a demo)
 - `POST /agent/parse`
 - `POST /agent/proposals/validate`
 - `POST /tools/execute`
