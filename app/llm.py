@@ -1,5 +1,6 @@
 import json
 import os
+from threading import Lock
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -39,12 +40,19 @@ class LocalHuggingFaceModel:
         self._model = None
         self._tokenizer = None
         self._torch = None
+        self._load_lock = Lock()
 
     @property
     def is_loaded(self) -> bool:
         return self._model is not None and self._tokenizer is not None
 
     def _load(self):
+        # Prevent concurrent warmup/parse requests from allocating duplicate model copies.
+        with self._load_lock:
+            if not self.is_loaded:
+                self._load_unlocked()
+
+    def _load_unlocked(self):
         if self.is_loaded:
             return
         try:
