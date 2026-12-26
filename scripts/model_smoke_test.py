@@ -27,9 +27,10 @@ def main():
     tokenizer = AutoTokenizer.from_pretrained(model_id)
     model = AutoModelForCausalLM.from_pretrained(
         model_id,
-        torch_dtype=torch.float16,
+        dtype=torch.float16,
         device_map="auto",
         low_cpu_mem_usage=True,
+        use_kernels=False,
     )
     model.eval()
     load_seconds = time.perf_counter() - started
