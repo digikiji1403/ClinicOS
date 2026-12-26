@@ -15,7 +15,7 @@ from app.schemas import (
     RescheduleAppointmentArgs,
 )
 
-GENERATOR_VERSION = "0.3.0"
+GENERATOR_VERSION = "0.4.0"
 TEMPLATE_PREFIXES = [
     "Please handle this clinic request: ",
     "I would like you to take care of this: ",
@@ -251,14 +251,60 @@ def build_train_augmentation():
             "reason": None,
         }
         AgentProposal.model_validate(target)
-        prompt = availability_patterns[i % 5].format(
-            doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
+        prompt = (
+            TEMPLATE_PREFIXES[i % len(TEMPLATE_PREFIXES)]
+            + VARIATION_PREFIXES[(i * 3) % len(VARIATION_PREFIXES)]
+            + availability_patterns[i % 5].format(
+                doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
+            )
         )
         records.append({
             "id": f"clinicos_aug_availability_{i:03d}",
             "split_group": "train_aug_availability",
             "split": "train",
             "category": "availability",
+            "language": "en",
+            "messages": [
+                {"role": "system", "content": SYSTEM_TEXT},
+                {"role": "user", "content": prompt},
+            ],
+            "target": target,
+        })
+
+    list_patterns = [
+        "Show appointments for {patient} on {date}.",
+        "List {patient}'s appointments scheduled for {date}.",
+        "What appointments does {patient} have on {date}?",
+        "Find the appointment schedule for {patient} on {date}.",
+    ]
+    for i in range(20):
+        p, day = i % len(PATIENTS), (i * 3) % len(DATES)
+        arguments = {
+            "patient_name": PATIENTS[p],
+            "appointment_date": DATES[day].isoformat(),
+        }
+        target = {
+            "intent": "list_appointments",
+            "tool": "list_appointments",
+            "arguments": arguments,
+            "requires_clarification": False,
+            "clarification_question": None,
+            "requires_confirmation": False,
+            "reason": None,
+        }
+        AgentProposal.model_validate(target)
+        prompt = (
+            TEMPLATE_PREFIXES[(i * 2) % len(TEMPLATE_PREFIXES)]
+            + VARIATION_PREFIXES[(i * 5) % len(VARIATION_PREFIXES)]
+            + list_patterns[i % len(list_patterns)].format(
+                patient=PATIENTS[p], date=date_labels[day]
+            )
+        )
+        records.append({
+            "id": f"clinicos_aug_list_{i:03d}",
+            "split_group": "train_aug_list",
+            "split": "train",
+            "category": "list",
             "language": "en",
             "messages": [
                 {"role": "system", "content": SYSTEM_TEXT},
@@ -294,9 +340,13 @@ def build_train_augmentation():
             "reason": None,
         }
         AgentProposal.model_validate(target)
-        prompt = create_patterns[i % 4].format(
-            patient=PATIENTS[p], doctor=DOCTORS[d],
-            date=date_labels[day], time=time_labels[t]
+        prompt = (
+            TEMPLATE_PREFIXES[(i * 3) % len(TEMPLATE_PREFIXES)]
+            + VARIATION_PREFIXES[(i * 7) % len(VARIATION_PREFIXES)]
+            + create_patterns[i % 4].format(
+                patient=PATIENTS[p], doctor=DOCTORS[d],
+                date=date_labels[day], time=time_labels[t]
+            )
         )
         records.append({
             "id": f"clinicos_aug_create_{i:03d}",
@@ -340,11 +390,11 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
                     handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     manifest = {
-        "dataset_version": "0.3.0",
+        "dataset_version": "0.4.0",
         "generator_version": GENERATOR_VERSION,
         "seed": seed,
         "requested_examples": total,
-        "train_only_augmentation_examples": 50,
+        "train_only_augmentation_examples": 70,
         "actual_examples": len(records),
         "split_strategy": "template suffix 0-7=train, 8=validation, 9=test",
         "split_counts": dict(split_counts),
@@ -356,7 +406,7 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
     data_card = (
-        "# ClinicOS Synthetic Dataset v0.3.0\n\n"
+        "# ClinicOS Synthetic Dataset v0.4.0\n\n"
         "Generated from hand-authored templates and fictional names. No patient records "
         "or external datasets are used. Intended only for clinic-administration tool "
         "routing experiments, not clinical tasks. Prompts include controlled paraphrase variation. Splits are assigned by source template "
