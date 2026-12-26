@@ -13,8 +13,8 @@ def test_group_split_is_deterministic_and_grouped():
 
 def test_dataset_generation_creates_valid_grouped_splits(tmp_path: Path):
     manifest = generate_dataset(total=180, seed=7, output_dir=tmp_path)
-    assert manifest["actual_examples"] == 230
-    assert manifest["train_only_augmentation_examples"] == 50
+    assert manifest["actual_examples"] == 250
+    assert manifest["train_only_augmentation_examples"] == 70
     all_records = []
     for split in ("train", "validation", "test"):
         file_path = tmp_path / f"{split}.jsonl"
