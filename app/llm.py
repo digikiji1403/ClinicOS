@@ -1,6 +1,7 @@
 import json
 import os
 from threading import Lock
+from time import perf_counter
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -41,10 +42,50 @@ class LocalHuggingFaceModel:
         self._tokenizer = None
         self._torch = None
         self._load_lock = Lock()
+        self._last_inference_stats = None
 
     @property
     def is_loaded(self) -> bool:
         return self._model is not None and self._tokenizer is not None
+
+
+    @property
+    def last_inference_stats(self):
+        return self._last_inference_stats
+
+    def _sync_device(self, device):
+        if getattr(device, "type", None) == "cuda":
+            self._torch.cuda.synchronize(device)
+
+    def profile_prompt(self, user_message: str) -> dict:
+        """Measure prompt prefill separately; this diagnostic adds one forward pass."""
+        self._load()
+        timezone_name = os.getenv("CLINICOS_TIMEZONE", "Asia/Kolkata")
+        now = datetime.now(ZoneInfo(timezone_name))
+        messages = [
+            {"role": "system", "content": build_system_message(now.isoformat(), timezone_name)},
+            {"role": "user", "content": user_message},
+        ]
+        prompt = self._tokenizer.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
+        )
+        inputs = self._tokenizer(prompt, return_tensors="pt", add_special_tokens=False)
+        device = self._model.get_input_embeddings().weight.device
+        inputs = {key: value.to(device) for key, value in inputs.items()}
+        prompt_tokens = int(inputs["input_ids"].shape[1])
+        self._sync_device(device)
+        started = perf_counter()
+        with self._torch.inference_mode():
+            self._model(**inputs, use_cache=True)
+        self._sync_device(device)
+        elapsed_ms = (perf_counter() - started) * 1000
+        return {
+            "prompt_tokens": prompt_tokens,
+            "prefill_ms": round(elapsed_ms, 2),
+            "prefill_tokens_per_second": round(prompt_tokens / (elapsed_ms / 1000), 2) if elapsed_ms else None,
+            "device": str(device),
+            "diagnostic_note": "Standalone prompt forward pass; adds one extra model pass and is not included in normal request latency.",
+        }
 
     def _load(self):
         # Prevent concurrent warmup/parse requests from allocating duplicate model copies.
@@ -154,6 +195,11 @@ class LocalHuggingFaceModel:
         inputs = {key: value.to(input_device) for key, value in inputs.items()}
 
         max_new_tokens = int(os.getenv("CLINICOS_MAX_NEW_TOKENS", "192"))
+        device = self._model.get_input_embeddings().weight.device
+        self._sync_device(device)
+        if getattr(device, "type", None) == "cuda":
+            self._torch.cuda.reset_peak_memory_stats(device)
+        generation_started = perf_counter()
         with self._torch.inference_mode():
             output = self._model.generate(
                 **inputs,
@@ -163,7 +209,21 @@ class LocalHuggingFaceModel:
                 pad_token_id=self._tokenizer.pad_token_id,
                 eos_token_id=self._tokenizer.eos_token_id,
             )
+        self._sync_device(device)
+        generation_ms = (perf_counter() - generation_started) * 1000
         generated = output[0, inputs["input_ids"].shape[1]:]
+        generated_tokens = int(generated.shape[0])
+        stats = {
+            "prompt_tokens": int(inputs["input_ids"].shape[1]),
+            "generated_tokens": generated_tokens,
+            "generation_ms": round(generation_ms, 2),
+            "generation_tokens_per_second": round(generated_tokens / (generation_ms / 1000), 2) if generation_ms else None,
+            "device": str(device),
+        }
+        if getattr(device, "type", None) == "cuda":
+            stats["cuda_memory_allocated_mb"] = round(self._torch.cuda.memory_allocated(device) / (1024 ** 2), 1)
+            stats["cuda_peak_memory_mb"] = round(self._torch.cuda.max_memory_allocated(device) / (1024 ** 2), 1)
+        self._last_inference_stats = stats
         decoded = self._tokenizer.decode(generated, skip_special_tokens=True)
         try:
             payload = extract_json_object(decoded)
