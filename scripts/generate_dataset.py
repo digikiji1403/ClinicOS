@@ -45,10 +45,25 @@ SYSTEM_TEXT = build_system_message(
     timezone_name="Asia/Kolkata",
 )
 
-PATIENTS = ["Alex Morgan", "Rahul Mehta", "Priya Shah", "Jordan Lee", "Sam Taylor"]
-DOCTORS = ["Dr. Asha Rao", "Dr. Kabir Sharma", "Dr. Mira Sen"]
-DATES = [date(2027, 1, day) for day in (5, 8, 12, 15, 19, 22, 26)]
-TIMES = [time(hour=h) for h in (9, 10, 11, 13, 14, 15, 16)]
+PATIENTS = [
+    "Alex Morgan", "Rahul Mehta", "Priya Shah", "Jordan Lee", "Sam Taylor",
+    "Maya O'Connor", "Jean-Luc Martin", "Fatima Al-Hassan", "Ishaan Verma",
+    "Zoe Bennett", "Noah Williams", "Avery Chen",
+]
+DOCTORS = [
+    "Dr. Asha Rao", "Dr. Kabir Sharma", "Dr. Mira Sen",
+    "Dr. Arjun Patel", "Dr. Nisha Kapoor", "Dr. Omar Khan",
+    "Dr. Leena Iyer", "Dr. Ethan Brooks",
+]
+DATES = [
+    date(2027, 1, day) for day in (2, 5, 8, 12, 15, 19, 22, 26, 29)
+] + [
+    date(2027, 2, day) for day in (2, 5, 9, 12, 16)
+]
+TIMES = [
+    time(9, 0), time(9, 30), time(10, 15), time(11, 0), time(12, 30),
+    time(13, 45), time(14, 0), time(15, 30), time(16, 45), time(17, 0),
+]
 
 TOOL_SCHEMAS = {
     "create_appointment": CreateAppointmentArgs,
@@ -79,7 +94,7 @@ def make_templates():
                 f"Book {PATIENTS[(r + i) % len(PATIENTS)]} with "
                 f"{DOCTORS[(r + i) % len(DOCTORS)]} on "
                 f"{DATES[(r + i) % len(DATES)].strftime('%B %d, %Y')} at "
-                f"{TIMES[(r + i) % len(TIMES)].strftime('%I %p').lstrip('0')}.",
+                f"{TIMES[(r + i) % len(TIMES)].strftime('%I:%M %p').lstrip('0')}.",
                 {
                     "patient_name": PATIENTS[(r + i) % len(PATIENTS)],
                     "doctor_name": DOCTORS[(r + i) % len(DOCTORS)],
