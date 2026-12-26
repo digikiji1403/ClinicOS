@@ -162,3 +162,22 @@ def test_live_dashboard_and_read_apis():
         assert client.get("/appointments").json()["data"] == []
         assert len(client.get("/patients").json()["data"]) == 4
         assert len(client.get("/doctors").json()["data"]) == 3
+
+
+
+def test_model_warmup_endpoint_uses_cached_model(monkeypatch):
+    import app.main as main
+
+    class FakeModel:
+        is_loaded = True
+
+        def warmup(self):
+            return {"status": "ready", "model_id": "test-model", "device": "cpu"}
+
+    monkeypatch.setattr(main, "_local_model", FakeModel())
+    with TestClient(app) as client:
+        response = client.post("/agent/warmup")
+        assert response.status_code == 200
+        assert response.json()["status"] == "ready"
+        assert client.get("/health").json()["model_loaded"] is True
+    monkeypatch.setattr(main, "_local_model", None)
