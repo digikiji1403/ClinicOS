@@ -177,7 +177,7 @@ def main():
     args.output.write_text(json.dumps(results, indent=2), encoding="utf-8")
     with Path(results["prediction_file"]).open("w", encoding="utf-8") as handle:
         for prediction in predictions:
-            handle.write(json.dumps(prediction, ensure_ascii=False) + "\\n")
+            handle.write(json.dumps(prediction, ensure_ascii=False) + "\n")
     print(json.dumps(results, indent=2))
 
 
