@@ -37,7 +37,7 @@ class LocalHuggingFaceModel:
         self.model_id = model_id or os.getenv(
             "CLINICOS_MODEL_ID", "Qwen/Qwen3-1.7B"
         )
-        self.adapter_path = adapter_path
+        self.adapter_path = adapter_path or os.getenv("CLINICOS_ADAPTER_PATH")
         self._model = None
         self._tokenizer = None
 
