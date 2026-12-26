@@ -31,7 +31,7 @@ def extract_json_object(text: str) -> dict:
 
 
 class LocalHuggingFaceModel:
-    """Lazy-loaded local Transformers model; importing the API does not load weights."""
+    """Lazy-loaded Transformers base model with a local or Hugging Face PEFT adapter."""
 
     def __init__(self, model_id: str | None = None, adapter_path: str | None = None):
         self.model_id = model_id or os.getenv(
@@ -52,12 +52,14 @@ class LocalHuggingFaceModel:
                 "Local model dependencies are missing. Install requirements-ml.txt."
             ) from exc
 
-        self._tokenizer = AutoTokenizer.from_pretrained(self.model_id)
+        hf_token = os.getenv("HF_TOKEN") or None
+        self._tokenizer = AutoTokenizer.from_pretrained(self.model_id, token=hf_token)
         self._model = AutoModelForCausalLM.from_pretrained(
             self.model_id,
             dtype="auto",
             device_map="auto",
             use_kernels=False,
+            token=hf_token,
         )
         if self.adapter_path:
             try:
@@ -66,7 +68,7 @@ class LocalHuggingFaceModel:
                 raise RuntimeError(
                     "PEFT is required to load an adapter. Install requirements-ml.txt."
                 ) from exc
-            self._model = PeftModel.from_pretrained(self._model, self.adapter_path)
+            self._model = PeftModel.from_pretrained(self._model, self.adapter_path, token=hf_token)
         self._model.eval()
 
     def propose(self, user_message: str) -> AgentProposal:
