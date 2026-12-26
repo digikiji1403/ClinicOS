@@ -270,7 +270,7 @@ def build_train_augmentation():
         ordinal = f"{day}{'th' if 11 <= day % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(day % 10, 'th')}"
         formats = [value.strftime("%B %d, %Y"), value.isoformat(), value.strftime("%b %d %Y"),
                    f"{day:02d} {value.strftime('%B')} {value.year}", f"{value.strftime('%B')} {ordinal}, {value.year}",
-                   f"{value.month:02d}/{day:02d}/{value.year}", f"the {ordinal} of {value.strftime('%B')} {value.year}",
+                   value.strftime("%A, %B %d, %Y"), f"the {ordinal} of {value.strftime('%B')} {value.year}",
                    value.strftime("%d-%b-%Y")]
         return formats[example_index % len(formats)]
 
