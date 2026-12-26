@@ -57,7 +57,7 @@ app.add_middleware(
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "ClinicOS API", "version": "0.3.0"}
+    return {"status": "ok", "service": "ClinicOS API", "version": "0.3.0", "model_loaded": bool(_local_model and _local_model.is_loaded)}
 
 
 @app.get("/tools")
@@ -175,6 +175,16 @@ def get_local_model():
         from app.llm import LocalHuggingFaceModel
         _local_model = LocalHuggingFaceModel()
     return _local_model
+
+
+@app.post("/agent/warmup")
+def warmup_agent():
+    """Explicitly load and warm the local model before a live demo."""
+    try:
+        model = get_local_model()
+        return model.warmup()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.post("/agent/proposals/validate", response_model=AgentProposal)
