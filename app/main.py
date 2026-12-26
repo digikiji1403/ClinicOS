@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
+import os
 import secrets
 import time
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
 from app.database import init_db
@@ -24,10 +26,30 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="ClinicOS API",
-    version="0.1.0",
+    version="0.2.0",
     description="A safe, tool-using clinic operations assistant prototype.",
-    lifespan=lifespan,
 )
+
+# Local web development origins. Production deployments must set an explicit
+# comma-separated CLINICOS_CORS_ORIGINS allowlist; wildcard origins are rejected.
+_default_origins = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
+_allowed_origins = [
+    origin.strip()
+    for origin in os.getenv("CLINICOS_CORS_ORIGINS", _default_origins).split(",")
+    if origin.strip()
+]
+if "*" in _allowed_origins:
+    raise RuntimeError("CLINICOS_CORS_ORIGINS must list explicit origins; wildcard CORS is not allowed.")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+)
+
+app.router.lifespan_context = lifespan
 
 _pending_confirmations = {}
 _local_model = None
@@ -35,7 +57,7 @@ _local_model = None
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "ClinicOS API", "version": "0.1.0"}
+    return {"status": "ok", "service": "ClinicOS API", "version": "0.2.0"}
 
 
 @app.get("/tools")
