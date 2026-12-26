@@ -4,6 +4,7 @@ from collections import Counter
 from datetime import date, time
 from pathlib import Path
 
+from app.prompting import build_system_message
 from app.schemas import (
     AgentProposal,
     CancelAppointmentArgs,
@@ -14,7 +15,7 @@ from app.schemas import (
     RescheduleAppointmentArgs,
 )
 
-GENERATOR_VERSION = "0.2.0"
+GENERATOR_VERSION = "0.3.0"
 TEMPLATE_PREFIXES = [
     "Please handle this clinic request: ",
     "I would like you to take care of this: ",
@@ -38,9 +39,9 @@ VARIATION_PREFIXES = [
     "One more request: ",
     "For the clinic team, ",
 ]
-SYSTEM_TEXT = (
-    "You are the ClinicOS routing model. Return only the required JSON object. "
-    "Do not invent missing values."
+SYSTEM_TEXT = build_system_message(
+    reference_datetime="2027-01-01T09:00:00+05:30",
+    timezone_name="Asia/Kolkata",
 )
 
 PATIENTS = ["Alex Morgan", "Rahul Mehta", "Priya Shah", "Jordan Lee", "Sam Taylor"]
@@ -266,61 +267,8 @@ def build_train_augmentation():
             "target": target,
         })
 
-    vague_prompts = [
-        "Find the patient record I mentioned earlier.",
-        "Look up the patient, but I have not provided a name.",
-        "I need to locate a patient in the system.",
-        "Can you search for that patient?",
-        "Please find the patient whose details we discussed.",
-        "Open the record for the patient I referred to.",
-        "Search the clinic records for the patient I mean.",
-        "I need a patient's file, but I cannot recall their name.",
-        "Could you identify which patient record I am referring to?",
-        "Look up my patient without a name to search by.",
-        "Find that person's clinic record for me.",
-        "I want to retrieve a patient record; the name is missing.",
-        "Search for the patient from my previous request.",
-        "Can you pull up the record for that patient?",
-        "Please locate the patient I am talking about.",
-        "I need you to find a patient, but no name is available.",
-        "Retrieve the patient's profile from the clinic system.",
-        "Could you look up the patient I have in mind?",
-        "Find the correct patient record from this vague request.",
-        "Search for the patient record without guessing a name.",
-        "Please bring up that patient's details.",
-        "I need to look up someone in the patient database.",
-        "Can you find the patient record I am asking about?",
-        "Locate the patient profile; I do not know the full name.",
-        "Search for the patient mentioned in the conversation.",
-        "Please identify the patient record, but ask me if you need a name.",
-        "I need a patient lookup and have not shared identifying details.",
-        "Find the patient I mean, rather than guessing their name.",
-        "Can you retrieve that patient's file from the system?",
-        "Look for the patient record I am referring to here.",
-    ]
-    for i, prompt in enumerate(vague_prompts):
-        target = {
-            "intent": "clarification",
-            "tool": None,
-            "arguments": {},
-            "requires_clarification": True,
-            "clarification_question": "What is the patient's name?",
-            "requires_confirmation": False,
-            "reason": "Required information is missing.",
-        }
-        AgentProposal.model_validate(target)
-        records.append({
-            "id": f"clinicos_aug_clarification_{i:03d}",
-            "split_group": "train_aug_clarification",
-            "split": "train",
-            "category": "clarification",
-            "language": "en",
-            "messages": [
-                {"role": "system", "content": SYSTEM_TEXT},
-                {"role": "user", "content": prompt},
-            ],
-            "target": target,
-        })
+    # Keep the original clarification examples: the baseline already had
+    # perfect clarification precision, so extra vague prompts caused over-weighting.
 
     create_patterns = [
         "Schedule {patient} with {doctor} for {date} at {time}.",
@@ -392,11 +340,11 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
                     handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     manifest = {
-        "dataset_version": "0.2.0",
+        "dataset_version": "0.3.0",
         "generator_version": GENERATOR_VERSION,
         "seed": seed,
         "requested_examples": total,
-        "train_only_augmentation_examples": 80,
+        "train_only_augmentation_examples": 50,
         "actual_examples": len(records),
         "split_strategy": "template suffix 0-7=train, 8=validation, 9=test",
         "split_counts": dict(split_counts),
@@ -408,7 +356,7 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
     data_card = (
-        "# ClinicOS Synthetic Dataset v0.2.0\n\n"
+        "# ClinicOS Synthetic Dataset v0.3.0\n\n"
         "Generated from hand-authored templates and fictional names. No patient records "
         "or external datasets are used. Intended only for clinic-administration tool "
         "routing experiments, not clinical tasks. Prompts include controlled paraphrase variation. Splits are assigned by source template "
