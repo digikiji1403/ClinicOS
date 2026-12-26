@@ -77,8 +77,27 @@ function App() {
       }
     }
     loadDashboard();
+    checkApi();
     return () => { active = false; };
   }, []);
+
+
+  async function refreshWorkspace() {
+    setDataLoading(true);
+    try {
+      const responses = await Promise.all([
+        fetch(`${API_URL}/appointments`), fetch(`${API_URL}/dashboard/summary`),
+        fetch(`${API_URL}/patients`), fetch(`${API_URL}/doctors`),
+        fetch(`${API_URL}/audit-events?limit=20`),
+      ]);
+      if (!responses.every(response => response.ok)) throw new Error("Workspace data is unavailable.");
+      const [a, s, p, d, audit] = await Promise.all(responses.map(response => response.json()));
+      setAppointments(a.data || []); setSummary(s); setPatients(p.data || []);
+      setDoctors(d.data || []); setAuditEvents(audit.data || []); setDataError("");
+    } catch (e) {
+      setDataError(e instanceof Error ? e.message : "Unable to refresh workspace data.");
+    } finally { setDataLoading(false); }
+  }
 
   async function checkApi() {
     try {
@@ -128,7 +147,7 @@ function App() {
       const data: Execution = await response.json();
       if (!response.ok) throw new Error(data.message || "Tool execution failed.");
       if (data.status === "confirmation_required") setPending(data);
-      else { setResult(data); setPending(null); }
+      else { setResult(data); setPending(null); if (data.status === "success") await refreshWorkspace(); }
     } catch (e) { setError(e instanceof Error ? e.message : "Tool execution failed."); }
     finally { setBusy(false); }
   }
@@ -145,7 +164,7 @@ function App() {
       <main className="main-area">
         <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{active}</strong></div></div><div className="topbar-actions"><button className="search-trigger" onClick={() => document.getElementById("assistant-input")?.focus()}><Search size={15}/><span>Search anything</span><kbd>⌘ K</kbd></button><button className="icon-button notification"><Bell size={18}/><i/></button><div className="top-avatar">DP</div></div></header>
         <div className="page-content">
-          <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>{active === "Overview" ? "Your clinic at a glance" : active}</h1><p className="page-subtitle">{active === "Overview" ? "Here’s what’s happening at your clinic today." : `Stay on top of your clinic’s ${active.toLowerCase()}.`}</p></div><div className="heading-actions"><button className="button button-secondary" onClick={checkApi}><span className={`status-dot ${apiOnline === false ? "offline" : ""}`}/>{apiOnline === null ? "Check system" : apiOnline ? "System online" : "API offline"}</button><button className="button button-secondary" onClick={warmupModel} disabled={warmingModel || modelReady}>{warmingModel ? <LoaderCircle size={14} className="spin"/> : <Sparkles size={14}/>} {modelReady ? "AI model ready" : warmingModel ? "Loading model…" : "Warm up AI"}</button><button className="button button-primary" onClick={() => setActive("Appointments")}><Plus size={16}/> New appointment</button></div></div>
+          <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>{active === "Overview" ? "Your clinic at a glance" : active}</h1><p className="page-subtitle">{active === "Overview" ? "Here’s what’s happening at your clinic today." : `Stay on top of your clinic’s ${active.toLowerCase()}.`}</p></div><div className="heading-actions"><button className="button button-secondary" onClick={refreshWorkspace} disabled={dataLoading}><Activity size={14}/>{dataLoading ? "Refreshing…" : "Refresh data"}</button><button className="button button-secondary" onClick={checkApi}><span className={`status-dot ${apiOnline === false ? "offline" : ""}`}/>{apiOnline === null ? "Check system" : apiOnline ? "System online" : "API offline"}</button><button className="button button-secondary" onClick={warmupModel} disabled={warmingModel || modelReady}>{warmingModel ? <LoaderCircle size={14} className="spin"/> : <Sparkles size={14}/>} {modelReady ? "AI model ready" : warmingModel ? "Loading model…" : "Warm up AI"}</button><button className="button button-primary" onClick={() => setActive("Appointments")}><Plus size={16}/> New appointment</button></div></div>
           {active === "Overview" && <><section className="metric-grid">
             <Metric icon={<CalendarCheck size={18}/>} label="Appointments today" value={summary ? String(summary.appointments_today) : "—"} delta="Live" note="from clinic database" positive />
             <Metric icon={<Users size={18}/>} label="Total patients" value={summary ? summary.patients_total.toLocaleString() : "—"} delta="Live" note="synthetic demo records" positive />
