@@ -118,6 +118,27 @@ def validate_dataset(directory: Path) -> dict:
     if not records_by_split.get("test"):
         errors.append("Test split is empty")
 
+    manifest_path = directory / "manifest.json"
+    if not manifest_path.exists():
+        errors.append("Missing manifest.json")
+    else:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            expected_hashes = manifest.get("file_sha256", {})
+            for split in SPLITS:
+                filename = f"{split}.jsonl"
+                expected_hash = expected_hashes.get(filename)
+                path = directory / filename
+                if not expected_hash:
+                    errors.append(f"Manifest is missing SHA-256 for {filename}")
+                elif path.exists():
+                    import hashlib
+                    actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+                    if actual_hash != expected_hash:
+                        errors.append(f"SHA-256 mismatch for {filename}; dataset files changed after generation")
+        except (json.JSONDecodeError, OSError, AttributeError) as exc:
+            errors.append(f"Invalid manifest.json: {exc}")
+
     total = sum(len(records) for records in records_by_split.values())
     return {
         "status": "passed" if not errors else "failed",
