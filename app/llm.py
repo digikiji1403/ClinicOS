@@ -64,8 +64,9 @@ class LocalHuggingFaceModel:
         self._tokenizer = AutoTokenizer.from_pretrained(self.model_id)
         self._model = AutoModelForCausalLM.from_pretrained(
             self.model_id,
-            torch_dtype="auto",
+            dtype="auto",
             device_map="auto",
+            use_kernels=False,
         )
         if self.adapter_path:
             try:
