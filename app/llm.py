@@ -71,8 +71,6 @@ class LocalHuggingFaceModel:
 
     def propose(self, user_message: str) -> AgentProposal:
         self._load()
-        from app.registry import TOOL_CONFIG
-
         timezone_name = os.getenv("CLINICOS_TIMEZONE", "Asia/Kolkata")
         now = datetime.now(ZoneInfo(timezone_name))
         system_message = build_system_message(now.isoformat(), timezone_name)
