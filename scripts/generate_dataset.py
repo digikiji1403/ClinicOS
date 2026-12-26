@@ -16,7 +16,7 @@ from app.schemas import (
     RescheduleAppointmentArgs,
 )
 
-GENERATOR_VERSION = "1.0.0"
+GENERATOR_VERSION = "2.0.0"
 TEMPLATE_PREFIXES = [
     "Please handle this clinic request: ",
     "I would like you to take care of this: ",
@@ -224,10 +224,156 @@ def build_record(index: int, template, variation_seed: int):
 
 
 def build_train_augmentation():
-    """Add targeted synthetic examples to train without changing validation/test."""
+    """Build broad, train-only coverage across tool intents, slot combinations and clarification cases."""
     records = []
     date_labels = [value.strftime("%B %d, %Y") for value in DATES]
-    time_labels = [value.strftime("%I %p").lstrip("0") for value in TIMES]
+    time_labels = [value.strftime("%I:%M %p").lstrip("0") for value in TIMES]
+
+    def add(category, index, prompt, arguments, confirmation=False, clarification=None):
+        if clarification is None:
+            tool = {
+                "create": "create_appointment",
+                "reschedule": "reschedule_appointment",
+                "cancel": "cancel_appointment",
+                "list": "list_appointments",
+                "availability": "check_doctor_availability",
+                "find_patient": "find_patient",
+            }[category]
+            TOOL_SCHEMAS[tool].model_validate(arguments)
+            target = {
+                "intent": tool,
+                "tool": tool,
+                "arguments": arguments,
+                "requires_clarification": False,
+                "clarification_question": None,
+                "requires_confirmation": confirmation,
+                "reason": None,
+            }
+        else:
+            target = {
+                "intent": "clarification",
+                "tool": None,
+                "arguments": {},
+                "requires_clarification": True,
+                "clarification_question": clarification,
+                "requires_confirmation": False,
+                "reason": "Required information is missing or ambiguous.",
+            }
+        AgentProposal.model_validate(target)
+        records.append({
+            "id": f"clinicos_aug_{category}_{index:03d}",
+            "split_group": f"train_aug_{category}",
+            "split": "train",
+            "category": category,
+            "language": "en",
+            "messages": [
+                {"role": "system", "content": SYSTEM_TEXT},
+                {"role": "user", "content": prompt},
+            ],
+            "target": target,
+        })
+
+    # CREATE: varied verbs, polite/indirect requests, reordered slots and names.
+    create_patterns = [
+        "Book {patient} with {doctor} on {date} at {time}.",
+        "Schedule an appointment for {patient}; they want to see {doctor} at {time} on {date}.",
+        "Could you arrange {patient}'s visit with {doctor} for {date}, {time}?",
+        "I need a slot for {patient} under {doctor} on {date} at {time}.",
+        "Set up {doctor} for {patient} at {time} on {date}.",
+        "Please make an appointment: patient {patient}, provider {doctor}, date {date}, time {time}.",
+        "Can {patient} see {doctor} on {date}? The preferred time is {time}.",
+        "Put {patient} down for {time} with {doctor} on {date}.",
+        "Arrange a consultation for {patient} with {doctor} ({date}, {time}).",
+        "New booking — {patient}; {doctor}; {date}; {time}.",
+    ]
+    for i in range(80):
+        p, d = (i * 3) % len(PATIENTS), (i * 5) % len(DOCTORS)
+        day, t = (i * 7) % len(DATES), (i * 3 + 1) % len(TIMES)
+        args = {
+            "patient_name": PATIENTS[p], "doctor_name": DOCTORS[d],
+            "appointment_date": DATES[day].isoformat(), "appointment_time": TIMES[t].strftime("%H:%M"),
+        }
+        prompt = create_patterns[i % len(create_patterns)].format(
+            patient=PATIENTS[p], doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
+        )
+        add("create", i, TEMPLATE_PREFIXES[(i * 3) % len(TEMPLATE_PREFIXES)] + prompt, args, True)
+
+    # RESCHEDULE: explicit IDs, alternate wording, date/time order and time-only changes.
+    reschedule_patterns = [
+        "Move appointment #{id} to {date} at {time}.",
+        "Reschedule booking {id}; the new slot is {date} at {time}.",
+        "Change appointment number {id} to {time} on {date}.",
+        "Please shift #{id} to {date}, {time}.",
+        "The patient needs a new slot for appointment #{id}: {time}, {date}.",
+        "Update booking {id} so it starts at {time} on {date}.",
+        "Can you move visit #{id} to {date}? Set the time to {time}.",
+        "I need appointment {id} changed to {time} on {date}.",
+        "New date and time for appointment #{id}: {date}, {time}.",
+        "Instead of the current slot, put #{id} on {date} at {time}.",
+    ]
+    for i in range(80):
+        appointment_id = 1001 + ((i * 7) % 97)
+        day, t = (i * 3) % len(DATES), (i * 7 + 2) % len(TIMES)
+        args = {
+            "appointment_id": appointment_id,
+            "new_date": DATES[day].isoformat(),
+            "new_time": TIMES[t].strftime("%H:%M"),
+        }
+        prompt = reschedule_patterns[i % len(reschedule_patterns)].format(
+            id=appointment_id, date=date_labels[day], time=time_labels[t]
+        )
+        add("reschedule", i, TEMPLATE_PREFIXES[(i * 5) % len(TEMPLATE_PREFIXES)] + prompt, args, True)
+
+    # CANCEL: cancellation synonyms and varied appointment-ID presentation.
+    cancel_patterns = [
+        "Cancel appointment #{id}.",
+        "Please remove booking #{id} from the schedule.",
+        "I need to cancel appointment number {id}.",
+        "Delete visit #{id}, please.",
+        "Take appointment {id} off the calendar.",
+        "The booking reference is {id}; cancel it.",
+        "Please void appointment ID {id}.",
+        "I no longer need visit number {id}. Cancel it.",
+        "Remove the appointment with reference #{id}.",
+        "Could you call off booking {id}?",
+    ]
+    for i in range(80):
+        appointment_id = 1001 + ((i * 11) % 113)
+        prompt = cancel_patterns[i % len(cancel_patterns)].format(id=appointment_id)
+        add(
+            "cancel", i,
+            TEMPLATE_PREFIXES[(i * 7) % len(TEMPLATE_PREFIXES)] + prompt,
+            {"appointment_id": appointment_id}, True,
+        )
+
+    # LIST: exercise each optional filter alone and in combinations.
+    list_cases = [
+        ("Show me all appointments.", {}),
+        ("List appointments scheduled for {date}.", "date"),
+        ("Show all visits for {patient}.", "patient"),
+        ("What appointments does {doctor} have?", "doctor"),
+        ("Show {patient}'s appointments on {date}.", "patient_date"),
+        ("List visits with {doctor} on {date}.", "doctor_date"),
+        ("Find {patient}'s appointments with {doctor}.", "patient_doctor"),
+        ("Show {patient}'s appointments with {doctor} on {date}.", "all"),
+        ("What is on the clinic calendar for {date} with {doctor}?", "doctor_date"),
+        ("Look up the schedule for {patient} on {date}.", "patient_date"),
+    ]
+    for i in range(80):
+        p, d, day = (i * 3) % len(PATIENTS), (i * 5) % len(DOCTORS), (i * 7) % len(DATES)
+        patient, doctor, date_label = PATIENTS[p], DOCTORS[d], date_labels[day]
+        pattern, mode = list_cases[i % len(list_cases)]
+        args = {}
+        if mode in ("patient", "patient_date", "patient_doctor", "all"):
+            args["patient_name"] = patient
+        if mode in ("doctor", "doctor_date", "patient_doctor", "all"):
+            args["doctor_name"] = doctor
+        if mode in ("date", "patient_date", "doctor_date", "all"):
+            args["appointment_date"] = DATES[day].isoformat()
+        prompt = pattern.format(patient=patient, doctor=doctor, date=date_label)
+        add("list", i, TEMPLATE_PREFIXES[(i * 2) % len(TEMPLATE_PREFIXES)] + prompt, args, False)
+
+    # AVAILABILITY: time present/absent, titles retained, and reordered phrasing.
     availability_patterns = [
         "Is {doctor} available on {date} at {time}?",
         "Can you check whether {doctor} has an opening at {time} on {date}?",
@@ -237,229 +383,85 @@ def build_train_augmentation():
         "At {time} on {date}, is {doctor} free?",
         "I need to know if {doctor} is free at {time} on {date}.",
         "Please check {doctor} for {date} at {time}.",
-
+        "Is {doctor} available on {date}?",
+        "Look at {doctor}'s calendar for {date}; is there an opening?",
     ]
-    for i in range(60):
-        d, day, t = i % 3, (i * 2) % 7, (i * 3) % 7
-        arguments = {
-            "doctor_name": DOCTORS[d],
-            "appointment_date": DATES[day].isoformat(),
-            "appointment_time": TIMES[t].strftime("%H:%M"),
-        }
-        target = {
-            "intent": "check_doctor_availability",
-            "tool": "check_doctor_availability",
-            "arguments": arguments,
-            "requires_clarification": False,
-            "clarification_question": None,
-            "requires_confirmation": False,
-            "reason": None,
-        }
-        AgentProposal.model_validate(target)
-        prompt = (
-            TEMPLATE_PREFIXES[i % len(TEMPLATE_PREFIXES)]
-            + VARIATION_PREFIXES[(i * 3) % len(VARIATION_PREFIXES)]
-            + availability_patterns[i % len(availability_patterns)].format(
-                doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
-            )
+    for i in range(80):
+        d, day, t = (i * 5) % len(DOCTORS), (i * 3) % len(DATES), (i * 7) % len(TIMES)
+        pattern = availability_patterns[i % len(availability_patterns)]
+        args = {"doctor_name": DOCTORS[d], "appointment_date": DATES[day].isoformat()}
+        if "{time}" in pattern:
+            args["appointment_time"] = TIMES[t].strftime("%H:%M")
+        prompt = pattern.format(
+            doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
         )
-        records.append({
-            "id": f"clinicos_aug_availability_{i:03d}",
-            "split_group": "train_aug_availability",
-            "split": "train",
-            "category": "availability",
-            "language": "en",
-            "messages": [
-                {"role": "system", "content": SYSTEM_TEXT},
-                {"role": "user", "content": prompt},
-            ],
-            "target": target,
-        })
+        add("availability", i, TEMPLATE_PREFIXES[(i * 3) % len(TEMPLATE_PREFIXES)] + prompt, args, False)
 
-    list_patterns = [
-        "Show appointments for {patient} on {date}.",
-        "List {patient}'s appointments scheduled for {date}.",
-        "What appointments does {patient} have on {date}?",
-        "Find the appointment schedule for {patient} on {date}.",
-        "I need the appointments belonging to {patient} for {date}.",
-        "What is on {patient}'s schedule on {date}?",
-        "Look up {patient}; show me their appointments on {date}.",
-
-    ]
-    for i in range(60):
-        p, day = i % len(PATIENTS), (i * 3) % len(DATES)
-        arguments = {
-            "patient_name": PATIENTS[p],
-            "appointment_date": DATES[day].isoformat(),
-        }
-        target = {
-            "intent": "list_appointments",
-            "tool": "list_appointments",
-            "arguments": arguments,
-            "requires_clarification": False,
-            "clarification_question": None,
-            "requires_confirmation": False,
-            "reason": None,
-        }
-        AgentProposal.model_validate(target)
-        prompt = (
-            TEMPLATE_PREFIXES[(i * 2) % len(TEMPLATE_PREFIXES)]
-            + VARIATION_PREFIXES[(i * 5) % len(VARIATION_PREFIXES)]
-            + list_patterns[i % len(list_patterns)].format(
-                patient=PATIENTS[p], date=date_labels[day]
-            )
-        )
-        records.append({
-            "id": f"clinicos_aug_list_{i:03d}",
-            "split_group": "train_aug_list",
-            "split": "train",
-            "category": "list",
-            "language": "en",
-            "messages": [
-                {"role": "system", "content": SYSTEM_TEXT},
-                {"role": "user", "content": prompt},
-            ],
-            "target": target,
-        })
-
-    # Keep the original clarification examples: the baseline already had
-    # perfect clarification precision, so extra vague prompts caused over-weighting.
-
-    create_patterns = [
-        "Schedule {patient} with {doctor} for {date} at {time}.",
-        "Please book {patient} for an appointment with {doctor} on {date} at {time}.",
-        "Arrange a visit for {patient}; the doctor is {doctor}, on {date} at {time}.",
-        "Set up {patient}'s appointment with {doctor} at {time} on {date}.",
-    ]
-    for i in range(20):
-        p, d, day, t = i % 5, (i * 2) % 3, (i * 3) % 7, (i * 4) % 7
-        arguments = {
-            "patient_name": PATIENTS[p],
-            "doctor_name": DOCTORS[d],
-            "appointment_date": DATES[day].isoformat(),
-            "appointment_time": TIMES[t].strftime("%H:%M"),
-        }
-        target = {
-            "intent": "create_appointment",
-            "tool": "create_appointment",
-            "arguments": arguments,
-            "requires_clarification": False,
-            "clarification_question": None,
-            "requires_confirmation": True,
-            "reason": None,
-        }
-        AgentProposal.model_validate(target)
-        prompt = (
-            TEMPLATE_PREFIXES[(i * 3) % len(TEMPLATE_PREFIXES)]
-            + VARIATION_PREFIXES[(i * 7) % len(VARIATION_PREFIXES)]
-            + create_patterns[i % 4].format(
-                patient=PATIENTS[p], doctor=DOCTORS[d],
-                date=date_labels[day], time=time_labels[t]
-            )
-        )
-        records.append({
-            "id": f"clinicos_aug_create_{i:03d}",
-            "split_group": "train_aug_create",
-            "split": "train",
-            "category": "create",
-            "language": "en",
-            "messages": [
-                {"role": "system", "content": SYSTEM_TEXT},
-                {"role": "user", "content": prompt},
-            ],
-            "target": target,
-        })
-
-    reschedule_patterns = [
-        "Move appointment #{appointment_id} to {date} at {time}.",
-        "Reschedule booking #{appointment_id}; the new slot is {date} at {time}.",
-        "Change appointment #{appointment_id} to {time} on {date}.",
-        "Please shift appointment #{appointment_id} to {date}, {time}.",
-    ]
-    for i in range(20):
-        appointment_id = 1001 + (i % 30)
-        day, t = (i * 2) % len(DATES), (i * 3) % len(TIMES)
-        arguments = {
-            "appointment_id": appointment_id,
-            "new_date": DATES[day].isoformat(),
-            "new_time": TIMES[t].strftime("%H:%M"),
-        }
-        target = {
-            "intent": "reschedule_appointment", "tool": "reschedule_appointment",
-            "arguments": arguments, "requires_clarification": False,
-            "clarification_question": None, "requires_confirmation": True, "reason": None,
-        }
-        AgentProposal.model_validate(target)
-        prompt = (
-            TEMPLATE_PREFIXES[(i * 3) % len(TEMPLATE_PREFIXES)]
-            + VARIATION_PREFIXES[(i * 5) % len(VARIATION_PREFIXES)]
-            + reschedule_patterns[i % len(reschedule_patterns)].format(
-                appointment_id=appointment_id, date=date_labels[day], time=time_labels[t]
-            )
-        )
-        records.append({
-            "id": f"clinicos_aug_reschedule_{i:03d}", "split_group": "train_aug_reschedule",
-            "split": "train", "category": "reschedule", "language": "en",
-            "messages": [{"role": "system", "content": SYSTEM_TEXT}, {"role": "user", "content": prompt}],
-            "target": target,
-        })
-
-    cancel_patterns = [
-        "Cancel appointment #{appointment_id}.",
-        "Please remove booking #{appointment_id} from the schedule.",
-        "I need to cancel appointment number {appointment_id}.",
-        "Delete appointment #{appointment_id}, please.",
-    ]
-    for i in range(20):
-        appointment_id = 1001 + (i % 30)
-        arguments = {"appointment_id": appointment_id}
-        target = {
-            "intent": "cancel_appointment", "tool": "cancel_appointment",
-            "arguments": arguments, "requires_clarification": False,
-            "clarification_question": None, "requires_confirmation": True, "reason": None,
-        }
-        AgentProposal.model_validate(target)
-        prompt = (
-            TEMPLATE_PREFIXES[(i * 7) % len(TEMPLATE_PREFIXES)]
-            + VARIATION_PREFIXES[(i * 2) % len(VARIATION_PREFIXES)]
-            + cancel_patterns[i % len(cancel_patterns)].format(appointment_id=appointment_id)
-        )
-        records.append({
-            "id": f"clinicos_aug_cancel_{i:03d}", "split_group": "train_aug_cancel",
-            "split": "train", "category": "cancel", "language": "en",
-            "messages": [{"role": "system", "content": SYSTEM_TEXT}, {"role": "user", "content": prompt}],
-            "target": target,
-        })
-
+    # FIND PATIENT: explicit names in several syntactic positions and lookup verbs.
     find_patterns = [
         "Find the patient record for {patient}.",
         "Look up the patient named {patient}.",
         "Open the clinic record belonging to {patient}.",
         "Search for {patient} in the patient records.",
+        "Do we have a patient called {patient}?",
+        "Retrieve {patient}'s patient profile.",
+        "I am looking for {patient}; find their record.",
+        "Can you locate the record for {patient}?",
+        "Check whether {patient} is in our patient list.",
+        "Find a record under this full name: {patient}.",
     ]
-    for i in range(20):
-        patient = PATIENTS[(i * 2) % len(PATIENTS)]
-        arguments = {"name": patient}
-        target = {
-            "intent": "find_patient", "tool": "find_patient",
-            "arguments": arguments, "requires_clarification": False,
-            "clarification_question": None, "requires_confirmation": False, "reason": None,
-        }
-        AgentProposal.model_validate(target)
-        prompt = (
-            TEMPLATE_PREFIXES[(i * 5) % len(TEMPLATE_PREFIXES)]
-            + VARIATION_PREFIXES[(i * 3) % len(VARIATION_PREFIXES)]
-            + find_patterns[i % len(find_patterns)].format(patient=patient)
+    for i in range(80):
+        p = (i * 3) % len(PATIENTS)
+        prompt = find_patterns[i % len(find_patterns)].format(patient=PATIENTS[p])
+        add(
+            "find_patient", i,
+            TEMPLATE_PREFIXES[(i * 5) % len(TEMPLATE_PREFIXES)] + prompt,
+            {"name": PATIENTS[p]}, False,
         )
-        records.append({
-            "id": f"clinicos_aug_find_patient_{i:03d}", "split_group": "train_aug_find_patient",
-            "split": "train", "category": "find_patient", "language": "en",
-            "messages": [{"role": "system", "content": SYSTEM_TEXT}, {"role": "user", "content": prompt}],
-            "target": target,
-        })
+
+    # CLARIFICATION: missing required slots, ambiguous references, and underspecified requests.
+    clarification_cases = [
+        ("Book an appointment with {doctor} tomorrow.", "Which patient should I book the appointment for?"),
+        ("Book {patient} with {doctor}.", "What date and time should I use?"),
+        ("Check whether {doctor} is available.", "What date should I check?"),
+        ("Please cancel my appointment.", "What is the appointment ID?"),
+        ("Move my appointment to 3 PM tomorrow.", "What is the appointment ID?"),
+        ("Book {patient} for {date} at {time}.", "Which doctor should I book?"),
+        ("Show appointments for {patient_a} or {patient_b}.", "Do you mean {patient_a} or {patient_b}?"),
+        ("Is anyone available on {date}?", "Which doctor should I check?"),
+        ("Move appointment #{id} to {date}.", "What time should I move it to?"),
+        ("Look up that patient for me.", "What is the patient's full name?"),
+        ("Find the patient.", "What is the patient's full name?"),
+        ("Reschedule appointment #{id}.", "What new date and time should I use?"),
+        ("Book {patient} with {doctor} at {time}.", "What date should I use?"),
+        ("Check {doctor}'s availability at {time}.", "What date should I check?"),
+        ("Cancel the appointment for {patient}.", "What is the appointment ID?"),
+        ("Find either {patient_a} or {patient_b}.", "Which patient's record should I find?"),
+        ("Move appointment #{id} to {date} at {time}, or maybe the next day.", "Which date should I use?"),
+        ("Book {patient} with Dr. Asha Rao or Dr. Mira Sen on {date} at {time}.", "Which doctor should I book?"),
+        ("Show me that appointment from last time.", "Which appointment or date are you referring to?"),
+        ("Can you handle my clinic booking?", "Would you like to create, reschedule, or cancel an appointment?"),
+    ]
+    for i in range(80):
+        p, d = (i * 3) % len(PATIENTS), (i * 5) % len(DOCTORS)
+        p2 = (p + 1) % len(PATIENTS)
+        day, t = (i * 7) % len(DATES), (i * 3) % len(TIMES)
+        appointment_id = 1001 + (i % 97)
+        pattern, question = clarification_cases[i % len(clarification_cases)]
+        values = {
+            "patient": PATIENTS[p], "patient_a": PATIENTS[p],
+            "patient_b": PATIENTS[p2], "doctor": DOCTORS[d],
+            "date": date_labels[day], "time": time_labels[t], "id": appointment_id,
+        }
+        prompt = pattern.format(**values)
+        clarification_question = question.format(**values)
+        add(
+            "clarification", i,
+            TEMPLATE_PREFIXES[(i * 7) % len(TEMPLATE_PREFIXES)] + prompt,
+            {}, False, clarification_question,
+        )
 
     return records
-
 
 def generate_dataset(total: int, seed: int, output_dir: Path):
     templates = make_templates()
@@ -488,17 +490,17 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
                     handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     manifest = {
-        "dataset_version": "1.0.0",
+        "dataset_version": "2.0.0",
         "generator_version": GENERATOR_VERSION,
         "seed": seed,
         "requested_examples": total,
-        "train_only_augmentation_examples": 200,
+        "train_only_augmentation_examples": 560,
         "actual_examples": len(records),
         "split_strategy": "template suffix 0-7=train, 8=validation, 9=test",
         "split_counts": dict(split_counts),
         "category_counts": dict(category_counts),
         "synthetic_data_only": True,
-        "note": "Frozen candidate dataset v1.0.0. Train-only augmentation improves slot coverage while validation/test remain untouched.",
+        "note": "Dense candidate dataset v2.0.0. Adds 560 train-only examples across all six tools and clarification behavior; validation/test remain untouched.",
     }
     manifest["file_sha256"] = {
         f"{split}.jsonl": hashlib.sha256((output_dir / f"{split}.jsonl").read_bytes()).hexdigest()
@@ -508,10 +510,10 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
     data_card = (
-        "# ClinicOS Synthetic Dataset v1.0.0\n\n"
+        "# ClinicOS Synthetic Dataset v2.0.0\n\n"
         "Generated from hand-authored templates and fictional names. No patient records "
         "or external datasets are used. Intended only for clinic-administration tool "
-        "routing experiments, not clinical tasks. Prompts include controlled paraphrase variation. Splits are assigned by source template "
+        "routing experiments, not clinical tasks. Prompts include paraphrases, slot combinations, optional-filter combinations, missing required fields, ambiguous references, and confirmation-sensitive actions. Splits are assigned by source template "
         "group to reduce near-duplicate leakage. Run the automated quality gate and manually review examples before relying "
         "on them for final model claims. The generator and seed are recorded in manifest.json.\n"
     )
