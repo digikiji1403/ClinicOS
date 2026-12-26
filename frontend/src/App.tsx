@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays,
   Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp,
@@ -120,7 +120,7 @@ function App() {
   );
 }
 
-function Metric({ icon, label, value, delta, note, positive }: { icon: React.ReactNode; label: string; value: string; delta: string; note: string; positive?: boolean }) {
+function Metric({ icon, label, value, delta, note, positive }: { icon: ReactNode; label: string; value: string; delta: string; note: string; positive?: boolean }) {
   return <div className="metric-card"><div className="metric-top"><div className="metric-icon">{icon}</div><button className="row-more"><MoreHorizontal size={17}/></button></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-bottom"><span className={positive ? "delta-positive" : "delta-negative"}>{positive ? <ArrowUpRight size={13}/> : <ArrowDownRight size={13}/>} {delta}</span><span>{note}</span></div></div>;
 }
 function ActivityItem({ icon, title, detail, time }: { icon: React.ReactNode; title: string; detail: string; time: string }) {
