@@ -40,6 +40,29 @@ VARIATION_PREFIXES = [
     "One more request: ",
     "For the clinic team, ",
 ]
+AUGMENTATION_PREFIXES = [
+    "Clinic coordinator request: ",
+    "Scheduling desk instruction: ",
+    "Front-office task: ",
+    "Administrative queue item: ",
+    "Clinic operations note: ",
+    "Appointment desk request: ",
+    "Staff scheduling message: ",
+    "Incoming clinic task: ",
+    "Operations team request: ",
+    "Reception workflow item: ",
+]
+AUGMENTATION_CONTEXTS = [
+    "Please process this new item. ",
+    "This request came through the scheduling desk. ",
+    "Handle the following administrative task. ",
+    "The clinic team submitted this instruction. ",
+    "Please route this front-desk request. ",
+    "This is an appointment-management task. ",
+    "The reception team needs this handled. ",
+    "Please interpret the following request. ",
+    "This item is from the clinic operations queue. ",
+]
 SYSTEM_TEXT = build_system_message(
     reference_datetime="2027-01-01T09:00:00+05:30",
     timezone_name="Asia/Kolkata",
@@ -248,8 +271,8 @@ def build_train_augmentation():
         # The pair of prefix cycles has a 90-example period, preventing repeated
         # augmentation prompts even when a core pattern repeats.
         prompt = (
-            TEMPLATE_PREFIXES[index % len(TEMPLATE_PREFIXES)]
-            + VARIATION_PREFIXES[index % len(VARIATION_PREFIXES)]
+            AUGMENTATION_PREFIXES[index % len(AUGMENTATION_PREFIXES)]
+            + AUGMENTATION_CONTEXTS[index % len(AUGMENTATION_CONTEXTS)]
             + prompt
         )
         if clarification is None:
