@@ -149,3 +149,16 @@ def test_audit_events_endpoint_records_tool_activity():
         response = client.get("/audit-events?limit=10")
         assert response.status_code == 200
         assert response.json()["data"][0]["event_type"] == "test_event"
+
+
+def test_live_dashboard_and_read_apis():
+    with TestClient(app) as client:
+        summary = client.get("/dashboard/summary")
+        assert summary.status_code == 200
+        assert summary.json()["patients_total"] == 4
+        assert summary.json()["doctors_total"] == 3
+        assert summary.json()["source"] == "synthetic_local_database"
+
+        assert client.get("/appointments").json()["data"] == []
+        assert len(client.get("/patients").json()["data"]) == 4
+        assert len(client.get("/doctors").json()["data"]) == 3
