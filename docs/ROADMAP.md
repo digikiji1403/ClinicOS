@@ -1,63 +1,55 @@
-# ClinicOS Build Roadmap
+# ClinicOS Engineering Roadmap
 
-## Phase 0 — Specification
-- [x] Define the fine-tuning objective and data policy.
-- [x] Define initial tools and structured output contract.
-- [x] Confirm hardware: RTX 4060 8 GB VRAM, 16 GB system RAM.
-- [ ] Confirm training environment (local Windows vs free hosted GPU).
-- [x] Define v1 tool schemas in Pydantic.
+## Current milestone — local product foundation
 
-## Phase 1 — Working baseline agent
-- [x] Create project environment and dependency setup.
-- [x] Implement Pydantic tool contracts.
-- [x] Implement synthetic SQLite database and fictional seed records.
-- [x] Implement the six initial Python tools.
-- [x] Implement local Hugging Face model adapter and structured-output validation.
-- [x] Add clarification handling and one-time, action-bound confirmation tokens.
-- [ ] Expand tests to cover every tool and safety gate.
+- [x] Fine-tuned Qwen3-1.7B LoRA adapter and held-out evaluation report generated locally.
+- [x] FastAPI tool proposal, strict Pydantic validation, and backend-owned confirmation policy.
+- [x] React + TypeScript + Vite clinic operations dashboard.
+- [x] Frontend production build included in GitHub Actions.
+- [x] Explicit CORS allowlist for local frontend origins.
+- [x] Persistent, hashed, one-time confirmation tokens with five-minute expiry.
+- [x] Operational audit event table and read-only audit feed.
+- [x] Read-only appointment, patient, doctor, and dashboard summary APIs.
+- [x] SQLite indexes for appointment date, doctor slot, and patient queries.
+- [ ] Verify latest backend and frontend CI run is green.
+- [ ] Run the updated frontend and API together on the developer workstation.
+- [ ] Replace all remaining illustrative frontend sections with live API data.
 
-## Phase 2 — Observability and dataset
-- [ ] Log synthetic conversations and tool traces.
-- [x] Build deterministic synthetic dataset generator.
-- [x] Validate generated targets against Pydantic schemas.
-- [x] Create template-group-aware train/validation/test splits.
-- [x] Add automated exact-prompt duplicate and split-leakage detection.
-- [x] Generate initial dataset data card.
-- [ ] Create manually reviewed challenge set.
+## Production architecture milestones
 
-## Phase 3 — Fine-tuning
-- [x] Implement baseline evaluation harness.
-- [ ] Run baseline evaluation locally and record actual metrics.
-- [x] Select a provisional checkpoint based on confirmed hardware; local fit still needs verification.
-- [ ] Run a small LoRA/QLoRA pilot.
-- [ ] Train SFT adapter.
-- [ ] Evaluate against the untouched held-out set.
-- [ ] Analyze failures and run controlled iteration.
+### Identity and tenant security
+- [ ] User registration/invitation, secure login, refresh-token rotation, logout, password reset, MFA-ready design.
+- [ ] Workspace/clinic tenancy and membership roles (owner, admin, scheduler, read-only).
+- [ ] Enforce tenant scope at repository/query boundaries, not only at route handlers.
+- [ ] Add object-level authorization and negative cross-tenant tests.
 
-## Phase 4 — Demonstration
-- [x] Build initial Streamlit demo.
-- [x] Expand the UI with confirmation gates and a benchmark comparison dashboard.
-- [x] Display benchmark metadata and base-vs-tuned metrics when evaluation reports exist.
-- [ ] Document setup, reproducibility, limitations, and screenshots.
+### Persistence and data integrity
+- [ ] Move operational data to PostgreSQL.
+- [ ] Adopt SQLAlchemy 2.x and Alembic migrations; SQLite remains test-only.
+- [ ] Add unique constraints for doctor/time-slot conflicts and transaction-safe scheduling.
+- [ ] Add backup/restore procedures, migration tests, and retention policies.
 
-## Phase 5 — Optional research extension
-- [ ] Collect reviewed preference pairs.
-- [ ] Run DPO only if the preference dataset is meaningful.
-- [ ] Compare SFT vs SFT+DPO.
+### AI inference and performance
+- [ ] Profile cold-start, tokenization, generation, queue wait, and end-to-end p50/p95/p99 latency.
+- [ ] Add explicit inference concurrency limits and bounded request queue.
+- [ ] Add model warmup, readiness state, timeout handling, and graceful overload responses.
+- [ ] Evaluate quantization/serving options on target hardware; preserve the official held-out benchmark.
+- [ ] Add structured tracing and model/version metadata to every proposal.
 
+### Product workflows
+- [ ] Fully live appointments, patients, provider, availability, and activity views.
+- [ ] Search, filtering, pagination, create/edit/cancel forms, and robust empty/error states.
+- [ ] Durable audit trail with authenticated actor, tenant, action, outcome, and correlation ID.
+- [ ] Human-readable confirmation summary before any write action.
 
-## Latest implementation update — 2026-12-25
-- [x] Replace deprecated FastAPI startup event with lifespan.
-- [x] Add lazy-loaded `POST /agent/parse` endpoint used by the Streamlit UI.
-- [x] Add automated dataset quality report at `runs/data_quality/report.json`.
-- [x] Add initial reproducible LoRA SFT training script with assistant-only loss masking and optional Linux/WSL2 4-bit path.
-- [ ] Verify the new changes through GitHub Actions and a local run.
-- [ ] Verify the base checkpoint loads and benchmark it on the held-out test set.
+### Operations and release
+- [ ] Docker images and local Compose stack for API, frontend, PostgreSQL, and Redis.
+- [ ] CI: tests, type checks, lint, dependency scanning, container build, migration checks.
+- [ ] Observability: metrics, traces, structured logs, alerts, health/readiness probes.
+- [ ] Load, concurrency, failure-recovery, and security tests.
+- [ ] Deployment runbook, secrets management, TLS, backup verification, and rollback procedure.
+- [ ] Privacy/legal/regulatory review before real clinic use.
 
+## Explicit scope boundary
 
-## Benchmark dashboard update — 2026-12-25
-- [x] Export per-example expected/predicted outputs and exact-match flags from evaluation.
-- [x] Export reproducibility metadata with aggregate benchmark metrics.
-- [x] Add Streamlit report comparison, category breakdown, failure review, and dataset quality status.
-- [x] Verify the latest source changes with GitHub Actions: 17 tests passed.
-- [ ] Run the model on local GPU and create the first real baseline report.
+ClinicOS is an administrative operations assistant only. It must not provide diagnosis, triage, treatment, or medication recommendations. All current records are synthetic. It is not production-ready until the blockers above are closed and independently verified.
