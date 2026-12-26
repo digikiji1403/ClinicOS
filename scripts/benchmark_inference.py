@@ -1,18 +1,19 @@
-"""Measure local ClinicOS model warmup and steady-state proposal latency.
+"""Measure ClinicOS warmup and steady-state latency through the running local API.
 
-Run from the repository root:
+Run the API first, then:
     python -m scripts.benchmark_inference --runs 5
 """
 import argparse
 import statistics
 import time
 
-from app.main import get_local_model
+import httpx
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Benchmark local ClinicOS inference latency.")
+    parser = argparse.ArgumentParser(description="Benchmark the running local ClinicOS API.")
     parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--api-url", default="http://127.0.0.1:8000")
     parser.add_argument(
         "--message",
         default="Check Dr. Asha Rao's availability for tomorrow.",
@@ -22,29 +23,35 @@ def main():
     if args.runs < 1 or args.runs > 30:
         parser.error("--runs must be between 1 and 30")
 
-    model = get_local_model()
-    started = time.perf_counter()
-    model.warmup()
-    warmup_seconds = time.perf_counter() - started
-
-    samples = []
-    for index in range(args.runs):
+    with httpx.Client(timeout=180.0) as client:
         started = time.perf_counter()
-        proposal = model.propose(args.message)
-        elapsed = time.perf_counter() - started
-        samples.append(elapsed)
-        print(f"Run {index + 1:02d}: {elapsed:.2f}s | intent={proposal.intent}")
+        warmup = client.post(f"{args.api_url}/agent/warmup")
+        warmup.raise_for_status()
+        warmup_seconds = time.perf_counter() - started
+        model_info = warmup.json()
 
-    ordered = sorted(samples)
-    median = statistics.median(ordered)
-    print("\nClinicOS local inference benchmark")
-    print(f"Model: {model.model_id}")
-    print(f"Adapter: {model.adapter_path or 'none'}")
+        samples = []
+        for index in range(args.runs):
+            started = time.perf_counter()
+            response = client.post(
+                f"{args.api_url}/agent/parse",
+                json={"message": args.message},
+            )
+            response.raise_for_status()
+            proposal = response.json()
+            elapsed = time.perf_counter() - started
+            samples.append(elapsed)
+            print(f"Run {index + 1:02d}: {elapsed:.2f}s | intent={proposal.get('intent', 'unknown')}")
+
+    print("\nClinicOS local API benchmark")
+    print(f"Model: {model_info.get('model_id', 'configured local model')}")
+    print(f"Adapter: {model_info.get('adapter', 'configured adapter')}")
+    print(f"Device: {model_info.get('device', 'auto')}")
     print(f"Warmup (load + first forward): {warmup_seconds:.2f}s")
     print(f"Steady-state mean: {statistics.mean(samples):.2f}s")
-    print(f"Steady-state median: {median:.2f}s")
+    print(f"Steady-state median: {statistics.median(samples):.2f}s")
     print(f"Fastest: {min(samples):.2f}s | Slowest: {max(samples):.2f}s")
-    print("Note: warmup time includes model loading on the first run.")
+    print("Warmup and timed requests use the same running API process and model instance.")
 
 
 if __name__ == "__main__":
