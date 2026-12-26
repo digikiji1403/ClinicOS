@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import os
 import secrets
+from datetime import date
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +11,7 @@ from app.database import (
     consume_confirmation,
     create_confirmation,
     init_db,
+    get_connection,
     list_audit_events,
     record_audit_event,
 )
@@ -66,6 +68,74 @@ def get_tools():
             "requires_confirmation": requires_confirmation,
         }
         for name, (schema, _, requires_confirmation) in TOOL_CONFIG.items()
+    }
+
+
+@app.get("/appointments")
+def get_appointments(
+    appointment_date: date | None = None,
+    patient_name: str | None = Query(default=None, max_length=100),
+    doctor_name: str | None = Query(default=None, max_length=100),
+):
+    """Read-only appointment listing for the local synthetic-data workspace."""
+    from app.schemas import ListAppointmentsArgs
+    from app.tools import list_appointments
+
+    args = ListAppointmentsArgs(
+        appointment_date=appointment_date,
+        patient_name=patient_name,
+        doctor_name=doctor_name,
+    )
+    return {"data": list_appointments(args)}
+
+
+@app.get("/patients")
+def get_patients(q: str | None = Query(default=None, max_length=100)):
+    with get_connection() as conn:
+        if q:
+            rows = conn.execute(
+                "SELECT id, name FROM patients WHERE name LIKE ? ORDER BY name LIMIT 100",
+                (f"%{q.strip()}%",),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, name FROM patients ORDER BY name LIMIT 100"
+            ).fetchall()
+    return {"data": [dict(row) for row in rows]}
+
+
+@app.get("/doctors")
+def get_doctors():
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT id, name, specialty FROM doctors ORDER BY name"
+        ).fetchall()
+    return {"data": [dict(row) for row in rows]}
+
+
+@app.get("/dashboard/summary")
+def get_dashboard_summary():
+    today = date.today().isoformat()
+    with get_connection() as conn:
+        appointments_today = conn.execute(
+            """SELECT COUNT(*) AS total FROM appointments
+               WHERE appointment_date = ? AND status = 'scheduled'""",
+            (today,),
+        ).fetchone()["total"]
+        patients_total = conn.execute("SELECT COUNT(*) AS total FROM patients").fetchone()["total"]
+        doctors_total = conn.execute("SELECT COUNT(*) AS total FROM doctors").fetchone()["total"]
+        upcoming_total = conn.execute(
+            """SELECT COUNT(*) AS total FROM appointments
+               WHERE appointment_date >= ? AND status = 'scheduled'""",
+            (today,),
+        ).fetchone()["total"]
+    return {
+        "appointments_today": appointments_today,
+        "patients_total": patients_total,
+        "doctors_total": doctors_total,
+        "upcoming_appointments": upcoming_total,
+        "as_of": today,
+        "source": "synthetic_local_database",
     }
 
 
