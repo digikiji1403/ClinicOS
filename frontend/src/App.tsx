@@ -40,6 +40,8 @@ function App() {
   const [dataLoading, setDataLoading] = useState(true);
   const [dataError, setDataError] = useState("");
   const today = useMemo(() => new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(new Date()), []);
+  const todayISO = new Date().toLocaleDateString("en-CA");
+  const todayAppointments = appointments.filter(a => a.date === todayISO && a.status === "scheduled");
 
   useEffect(() => {
     let active = true;
@@ -136,8 +138,8 @@ function App() {
             <section className="panel appointments-panel">
               <div className="panel-header"><div><h2>Today’s appointments</h2><p>Your clinic schedule at a glance</p></div><button className="text-button" onClick={() => setActive("Appointments")}>View schedule <ArrowRight size={14}/></button></div>
               <div className="schedule-toolbar"><div className="date-control"><span>{today}</span></div><button className="filter-button" onClick={() => setActive("Appointments")}>All appointments <ChevronDown size={14}/></button></div>{dataError && <div className="inline-alert error">{dataError}</div>}
-              <div className="table-wrap"><table><thead><tr><th>Patient</th><th>Provider</th><th>Time</th><th>Status</th><th/></tr></thead><tbody>{appointments.slice(0, 6).map((a) => <tr key={a.id}><td><div className="patient-cell"><div className="patient-avatar">{a.patient.split(" ").map(part => part[0]).slice(0, 2).join("")}</div><div><strong>{a.patient}</strong><small>APT-{String(a.id).padStart(4, "0")}</small></div></div></td><td><div className="doctor-cell">{a.doctor}<small>{a.specialty}</small></div></td><td className="time-cell">{a.time}</td><td><span className="status-pill green"><i/>{a.status}</span></td><td><button className="row-more"><MoreHorizontal size={17}/></button></td></tr>)}{!dataLoading && appointments.length === 0 && <tr><td colSpan={5} className="empty-cell">No appointments found. Your schedule is clear.</td></tr>}</tbody></table></div>
-              <div className="panel-footer"><span>{dataLoading ? "Loading appointments…" : `Showing ${Math.min(appointments.length, 6)} of ${appointments.length} appointments`}</span><button onClick={() => setActive("Appointments")}>See all appointments <ArrowRight size={13}/></button></div>
+              <div className="table-wrap"><table><thead><tr><th>Patient</th><th>Provider</th><th>Time</th><th>Status</th><th/></tr></thead><tbody>{todayAppointments.slice(0, 6).map((a) => <tr key={a.id}><td><div className="patient-cell"><div className="patient-avatar">{a.patient.split(" ").map(part => part[0]).slice(0, 2).join("")}</div><div><strong>{a.patient}</strong><small>APT-{String(a.id).padStart(4, "0")}</small></div></div></td><td><div className="doctor-cell">{a.doctor}<small>{a.specialty}</small></div></td><td className="time-cell">{a.time}</td><td><span className="status-pill green"><i/>{a.status}</span></td><td><button className="row-more"><MoreHorizontal size={17}/></button></td></tr>)}{!dataLoading && todayAppointments.length === 0 && <tr><td colSpan={5} className="empty-cell">No appointments found. Your schedule is clear.</td></tr>}</tbody></table></div>
+              <div className="panel-footer"><span>{dataLoading ? "Loading appointments…" : `Showing ${Math.min(todayAppointments.length, 6)} of ${todayAppointments.length} appointments`}</span><button onClick={() => setActive("Appointments")}>See all appointments <ArrowRight size={13}/></button></div>
             </section>
             <section className="panel assistant-panel">
               <div className="assistant-heading"><div className="assistant-symbol"><Sparkles size={18}/></div><div><h2>ClinicOS assistant</h2><p>Operations, made conversational</p></div><span className="ai-live"><i/> AI</span></div>
