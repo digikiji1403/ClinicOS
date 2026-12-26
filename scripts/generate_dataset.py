@@ -264,8 +264,26 @@ def build_record(index: int, template, variation_seed: int):
 def build_train_augmentation():
     """Build broad, train-only coverage across tool intents, slot combinations and clarification cases."""
     records = []
-    date_labels = [value.strftime("%B %d, %Y") for value in DATES]
-    time_labels = [value.strftime("%I:%M %p").lstrip("0") for value in TIMES]
+    def date_label(index, example_index):
+        value = DATES[index]
+        day = value.day
+        ordinal = f"{day}{'th' if 11 <= day % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(day % 10, 'th')}"
+        formats = [value.strftime("%B %d, %Y"), value.isoformat(), value.strftime("%b %d %Y"),
+                   f"{day:02d} {value.strftime('%B')} {value.year}", f"{value.strftime('%B')} {ordinal}, {value.year}",
+                   f"{value.month:02d}/{day:02d}/{value.year}", f"the {ordinal} of {value.strftime('%B')} {value.year}",
+                   value.strftime("%d-%b-%Y")]
+        return formats[example_index % len(formats)]
+
+    def time_label(index, example_index):
+        value = TIMES[index]
+        hour = value.hour % 12 or 12
+        suffix = "AM" if value.hour < 12 else "PM"
+        clock = f"{hour}:{value.minute:02d} {suffix}"
+        formats = [clock, value.strftime("%H:%M"), f"{hour}:{value.minute:02d} {suffix.lower()}",
+                   f"{hour}:{value.minute:02d} in the {'morning' if value.hour < 12 else 'afternoon' if value.hour < 17 else 'evening'}",
+                   f"{value.hour:02d}{value.minute:02d} hours", f"{hour} {suffix}" if value.minute == 0 else clock]
+        return formats[example_index % len(formats)]
+
 
     def add(category, index, prompt, arguments, confirmation=False, clarification=None):
         # The pair of prefix cycles has a 90-example period, preventing repeated
@@ -339,7 +357,7 @@ def build_train_augmentation():
             "appointment_date": DATES[day].isoformat(), "appointment_time": TIMES[t].strftime("%H:%M"),
         }
         prompt = create_patterns[i % len(create_patterns)].format(
-            patient=PATIENTS[p], doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
+            patient=PATIENTS[p], doctor=DOCTORS[d], date=date_label(day, i), time=time_label(t, i)
         )
         add("create", i, prompt, args, True)
 
@@ -365,7 +383,7 @@ def build_train_augmentation():
             "new_time": TIMES[t].strftime("%H:%M"),
         }
         prompt = reschedule_patterns[i % len(reschedule_patterns)].format(
-            id=appointment_id, date=date_labels[day], time=time_labels[t]
+            id=appointment_id, date=date_label(day, i), time=time_label(t, i)
         )
         add("reschedule", i, prompt, args, True)
 
@@ -406,7 +424,7 @@ def build_train_augmentation():
     ]
     for i in range(80):
         p, d, day = (i * 3) % len(PATIENTS), (i * 5) % len(DOCTORS), (i * 7) % len(DATES)
-        patient, doctor, date_label = PATIENTS[p], DOCTORS[d], date_labels[day]
+        patient, doctor, date_text = PATIENTS[p], DOCTORS[d], date_label(day, i)
         pattern, mode = list_cases[i % len(list_cases)]
         args = {}
         if mode in ("patient", "patient_date", "patient_doctor", "all"):
@@ -415,7 +433,7 @@ def build_train_augmentation():
             args["doctor_name"] = doctor
         if mode in ("date", "patient_date", "doctor_date", "all"):
             args["appointment_date"] = DATES[day].isoformat()
-        prompt = pattern.format(patient=patient, doctor=doctor, date=date_label)
+        prompt = pattern.format(patient=patient, doctor=doctor, date=date_text)
         add("list", i, prompt, args, False)
 
     # AVAILABILITY: time present/absent, titles retained, and reordered phrasing.
@@ -438,7 +456,7 @@ def build_train_augmentation():
         if "{time}" in pattern:
             args["appointment_time"] = TIMES[t].strftime("%H:%M")
         prompt = pattern.format(
-            doctor=DOCTORS[d], date=date_labels[day], time=time_labels[t]
+            doctor=DOCTORS[d], date=date_label(day, i), time=time_label(t, i)
         )
         add("availability", i, prompt, args, False)
 
@@ -496,7 +514,7 @@ def build_train_augmentation():
         values = {
             "patient": PATIENTS[p], "patient_a": PATIENTS[p],
             "patient_b": PATIENTS[p2], "doctor": DOCTORS[d],
-            "date": date_labels[day], "time": time_labels[t], "id": appointment_id,
+            "date": date_label(day, i), "time": time_label(t, i), "id": appointment_id,
         }
         prompt = pattern.format(**values)
         clarification_question = question.format(**values)
