@@ -33,6 +33,9 @@ function App() {
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [patients, setPatients] = useState<{ id: number; name: string }[]>([]);
+  const [doctors, setDoctors] = useState<{ id: number; name: string; specialty: string }[]>([]);
+  const [auditEvents, setAuditEvents] = useState<{ id: number; event_type: string; tool: string | null; status: string; created_at: number }[]>([]);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [dataLoading, setDataLoading] = useState(true);
   const [dataError, setDataError] = useState("");
@@ -43,17 +46,23 @@ function App() {
     async function loadDashboard() {
       setDataLoading(true);
       try {
-        const [appointmentsResponse, summaryResponse] = await Promise.all([
+        const [appointmentsResponse, summaryResponse, patientsResponse, doctorsResponse, auditResponse] = await Promise.all([
           fetch(`${API_URL}/appointments`),
           fetch(`${API_URL}/dashboard/summary`),
+          fetch(`${API_URL}/patients`),
+          fetch(`${API_URL}/doctors`),
+          fetch(`${API_URL}/audit-events?limit=20`),
         ]);
-        if (!appointmentsResponse.ok || !summaryResponse.ok) throw new Error("Dashboard data is unavailable.");
-        const [appointmentsPayload, summaryPayload] = await Promise.all([
-          appointmentsResponse.json(), summaryResponse.json(),
+        if (![appointmentsResponse, summaryResponse, patientsResponse, doctorsResponse, auditResponse].every(response => response.ok)) throw new Error("Workspace data is unavailable.");
+        const [appointmentsPayload, summaryPayload, patientsPayload, doctorsPayload, auditPayload] = await Promise.all([
+          appointmentsResponse.json(), summaryResponse.json(), patientsResponse.json(), doctorsResponse.json(), auditResponse.json(),
         ]);
         if (active) {
           setAppointments(appointmentsPayload.data || []);
           setSummary(summaryPayload);
+          setPatients(patientsPayload.data || []);
+          setDoctors(doctorsPayload.data || []);
+          setAuditEvents(auditPayload.data || []);
           setDataError("");
         }
       } catch (error) {
@@ -109,7 +118,7 @@ function App() {
       <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
         <div className="brand"><div className="brand-mark"><Activity size={19} strokeWidth={2.5} /></div><span>clinic<span className="brand-light">OS</span></span><button className="mobile-close" onClick={() => setMobileNav(false)}><X size={18}/></button></div>
         <button className="workspace-switch"><div className="workspace-avatar">N</div><div className="workspace-copy"><strong>Northstar Clinic</strong><small>Workspace</small></div><ChevronDown size={15}/></button>
-        {nav.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => <button key={item.name} onClick={() => { setActive(item.name); setMobileNav(false); }} className={`nav-item ${active === item.name ? "active" : ""}`}><item.icon size={17}/><span>{item.name}</span>{item.name === "Appointments" && <span className="nav-count">8</span>}</button>)}</div>)}
+        {nav.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => <button key={item.name} onClick={() => { setActive(item.name); setMobileNav(false); }} className={`nav-item ${active === item.name ? "active" : ""}`}><item.icon size={17}/><span>{item.name}</span>{item.name === "Appointments" && <span className="nav-count">{summary ? summary.upcoming_appointments : "—"}</span>}</button>)}</div>)}
         <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><CircleHelp size={17}/></div><strong>Need a hand?</strong><p>Explore the ClinicOS quick guide.</p><button onClick={() => setActive("Help")}>View help <ArrowRight size={13}/></button></div><button className="nav-item"><Settings2 size={17}/><span>Settings</span></button><div className="profile"><div className="profile-avatar">DP</div><div className="profile-copy"><strong>Demo Practitioner</strong><small>Clinic administrator</small></div><MoreHorizontal size={18}/></div></div>
       </aside>
       {mobileNav && <button aria-label="Close navigation" className="mobile-backdrop" onClick={() => setMobileNav(false)} />}
@@ -117,7 +126,7 @@ function App() {
         <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{active}</strong></div></div><div className="topbar-actions"><button className="search-trigger" onClick={() => document.getElementById("assistant-input")?.focus()}><Search size={15}/><span>Search anything</span><kbd>⌘ K</kbd></button><button className="icon-button notification"><Bell size={18}/><i/></button><div className="top-avatar">DP</div></div></header>
         <div className="page-content">
           <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>{active === "Overview" ? "Your clinic at a glance" : active}</h1><p className="page-subtitle">{active === "Overview" ? "Here’s what’s happening at your clinic today." : `Stay on top of your clinic’s ${active.toLowerCase()}.`}</p></div><div className="heading-actions"><button className="button button-secondary" onClick={checkApi}><span className={`status-dot ${apiOnline === false ? "offline" : ""}`}/>{apiOnline === null ? "Check system" : apiOnline ? "System online" : "API offline"}</button><button className="button button-primary" onClick={() => setActive("Appointments")}><Plus size={16}/> New appointment</button></div></div>
-          <section className="metric-grid">
+          {active === "Overview" && <><section className="metric-grid">
             <Metric icon={<CalendarCheck size={18}/>} label="Appointments today" value={summary ? String(summary.appointments_today) : "—"} delta="Live" note="from clinic database" positive />
             <Metric icon={<Users size={18}/>} label="Total patients" value={summary ? summary.patients_total.toLocaleString() : "—"} delta="Live" note="synthetic demo records" positive />
             <Metric icon={<Clock3 size={18}/>} label="Care team" value={summary ? String(summary.doctors_total) : "—"} delta="Live" note="registered providers" positive />
@@ -141,6 +150,12 @@ function App() {
             </section>
           </div>
           <div className="lower-grid"><section className="panel activity-panel"><div className="panel-header"><div><h2>Recent activity</h2><p>Latest updates across your workspace</p></div><button className="icon-button subtle"><MoreHorizontal size={18}/></button></div><ActivityItem icon={<CalendarCheck size={16}/>} title="Appointment confirmed" detail="Alex Morgan · Dr. Asha Rao" time="8:42 AM" /><ActivityItem icon={<UserRound size={16}/>} title="New patient added" detail="Jordan Lee · Patient records" time="8:16 AM" /><ActivityItem icon={<CheckCircle2 size={16}/>} title="Appointment completed" detail="Priya Shah · Dr. Mira Sen" time="Yesterday" /></section><section className="panel team-panel"><div className="panel-header"><div><h2>Care team</h2><p>Provider availability today</p></div><button className="text-button" onClick={() => setActive("Care team")}>View team <ArrowRight size={14}/></button></div><TeamMember initials="AR" name="Dr. Asha Rao" role="General practice" status="Available" tone="green"/><TeamMember initials="MS" name="Dr. Mira Sen" role="Cardiology" status="In consultation" tone="amber"/><TeamMember initials="KS" name="Dr. Kabir Sharma" role="Dermatology" status="Available" tone="green"/></section></div>
+          </>}
+          {active === "Appointments" && <section className="panel directory-panel"><div className="panel-header"><div><h2>Appointment register</h2><p>{appointments.length} records · synthetic demo data</p></div><span className="ai-live">Live database</span></div><div className="table-wrap"><table><thead><tr><th>Patient</th><th>Provider</th><th>Date</th><th>Time</th><th>Status</th></tr></thead><tbody>{appointments.slice(0, 100).map(a => <tr key={a.id}><td>{a.patient}<small className="table-sub">APT-{String(a.id).padStart(4, "0")}</small></td><td>{a.doctor}<small className="table-sub">{a.specialty}</small></td><td>{a.date}</td><td>{a.time}</td><td><span className={`status-pill ${a.status === "scheduled" ? "green" : "amber"}`}>{a.status}</span></td></tr>)}</tbody></table>{appointments.length > 100 && <div className="panel-footer">Showing the first 100 records.</div>}</div></section>}
+          {active === "Patients" && <section className="panel directory-panel"><div className="panel-header"><div><h2>Patient directory</h2><p>{patients.length} synthetic patient records available</p></div></div><div className="directory-grid">{patients.map(patient => <div className="directory-card" key={patient.id}><div className="patient-avatar">{patient.name.split(" ").map(part => part[0]).slice(0,2).join("")}</div><div><strong>{patient.name}</strong><small>Patient ID · PT-{String(patient.id).padStart(4, "0")}</small></div><span className="directory-status">Demo record</span></div>)}</div></section>}
+          {active === "Care team" && <section className="panel directory-panel"><div className="panel-header"><div><h2>Provider directory</h2><p>{doctors.length} providers across specialties</p></div></div><div className="directory-grid">{doctors.map(doctor => <div className="directory-card" key={doctor.id}><div className="team-avatar">{doctor.name.split(" ").map(part => part[0]).slice(0,2).join("")}</div><div><strong>{doctor.name}</strong><small>{doctor.specialty}</small></div><span className="directory-status">Registered</span></div>)}</div></section>}
+          {active === "Activity log" && <section className="panel directory-panel"><div className="panel-header"><div><h2>Workspace activity</h2><p>Recent assistant proposals, confirmations and tool outcomes</p></div></div>{auditEvents.length ? auditEvents.map(event => <div className="activity-row" key={event.id}><div className="activity-icon"><Activity size={16}/></div><div className="activity-copy"><strong>{event.event_type.replace(/_/g, " ")}</strong><small>{event.tool || "Workspace"} · {event.status}</small></div><time>{new Date(event.created_at * 1000).toLocaleString()}</time></div>) : <div className="empty-cell">No activity recorded yet.</div>}</section>}
+          {active === "Reports" && <section className="metric-grid"><Metric icon={<CalendarCheck size={18}/>} label="Appointment records" value={appointments.length.toLocaleString()} delta="Synthetic" note="past and future schedule" positive/><Metric icon={<Users size={18}/>} label="Patient records" value={patients.length.toLocaleString()} delta="Synthetic" note="available for lookup" positive/><Metric icon={<Stethoscope size={18}/>} label="Care team" value={doctors.length.toLocaleString()} delta="Registered" note="provider specialties" positive/><Metric icon={<Activity size={18}/>} label="Audit events" value={auditEvents.length.toLocaleString()} delta="Recent" note="latest 20 events" positive/></section>}
           <footer className="page-footer"><span>© 2026 ClinicOS</span><span><ShieldCheck size={13}/> Secure workspace <i/> Built for better clinic operations</span></footer>
         </div>
       </main>
