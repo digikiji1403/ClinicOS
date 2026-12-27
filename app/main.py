@@ -197,10 +197,19 @@ async def _run_inference(request: Request, function, *args):
 
     try:
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
+        worker_future = loop.run_in_executor(
             request.app.state.inference_executor,
             partial(function, *args),
         )
+        try:
+            return await asyncio.shield(worker_future)
+        except asyncio.CancelledError:
+            # Cancelling the HTTP task does not stop a running CUDA kernel.
+            # Keep the semaphore until the worker really finishes.
+            try:
+                await asyncio.shield(worker_future)
+            finally:
+                raise
     finally:
         semaphore.release()
 
