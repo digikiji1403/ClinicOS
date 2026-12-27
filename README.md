@@ -33,7 +33,7 @@ $env:CLINICOS_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 uvicorn app.main:app --reload
 ```
 
-The local inference path automatically uses CUDA FP16 when an NVIDIA GPU is available, PyTorch SDPA attention, and KV caching. Structured proposals default to a 192-token generation budget (`CLINICOS_MAX_NEW_TOKENS`); increase it only if you observe truncated model outputs. CPU-only systems fall back to FP32.
+The local inference path automatically uses CUDA FP16 when an NVIDIA GPU is available, PyTorch SDPA attention, and per-request KV caching. Chat templates are tokenized directly in one pass. Startup warmup exercises a short autoregressive generation so the first user request does not pay model-load or initial-generation setup costs. Structured proposals default to 128 generated tokens (`CLINICOS_MAX_NEW_TOKENS`), with a hard upper bound of 192; raise the setting only if evaluation shows valid proposals are being truncated. CPU-only systems fall back to FP32.
 
 FastAPI's lifespan initializes the singleton model and loads/warmups the base weights plus LoRA adapter once during application startup. Model loading and all parse/profile/warmup work run on a dedicated single-worker executor, not the async event loop. A semaphore defaults to one in-flight model operation; additional requests wait up to 30 seconds, then receive HTTP 503 with `Retry-After`. Configure `CLINICOS_MAX_CONCURRENT_INFERENCES` and `CLINICOS_INFERENCE_QUEUE_TIMEOUT` only after measuring available memory. Shutdown drains the executor, releases model references, and clears cached CUDA allocations. `CLINICOS_EAGER_LOAD_MODEL=0` is intended for unit tests or special lightweight API-only runs; normal local runs should leave eager loading enabled.
 
