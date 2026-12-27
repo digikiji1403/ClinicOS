@@ -104,8 +104,8 @@ python -m streamlit run ui/streamlit_app.py
 - `GET /dashboard/summary`
 - `GET /audit-events`
 - `POST /agent/warmup` (load and warm the local model before a demo)
-- `POST /agent/parse/stream` (SSE token stream; the dashboard uses this endpoint and can cancel generation)
-- `POST /agent/parse` (non-streaming JSON compatibility endpoint)
+- `POST /agent/parse` (SSE token stream; the dashboard uses this endpoint and can cancel generation)
+- `POST /agent/parse/json` (non-streaming JSON compatibility endpoint)
 - `POST /agent/proposals/validate`
 - `POST /tools/execute`
 
