@@ -1,178 +1,218 @@
-# ClinicOS
+# ClinicOS — Fine-tuning Qwen3 for Structured Clinic Operations
 
-ClinicOS is an AI-assisted clinic operations workspace. It turns natural-language administrative requests into structured tool proposals, validates them in the backend, and requires explicit confirmation before write operations.
+ClinicOS is an **LLM fine-tuning research and portfolio project**. It investigates whether supervised fine-tuning (SFT) with LoRA can improve a small language model's ability to translate natural-language administrative requests into validated, structured tool proposals.
 
-**Current state:** fine-tuned local model + FastAPI tool backend + React operations dashboard. This is a local synthetic-data prototype, not a production clinic system.
+The clinic interface and FastAPI service are a lightweight demonstration harness for the model. They are not the project's product goal.
 
-## Product boundaries
+**Base model:** `Qwen/Qwen3-1.7B`  
+**Adaptation:** LoRA supervised fine-tuning  
+**Training data:** Synthetic clinic-administration instruction data  
+**Evaluation:** 56 held-out examples, evaluated on both the base model and fine-tuned adapter  
+**Model publication:** [Private Hugging Face repository](https://huggingface.co/divanshu-pareek/clinicos-qwen3) (access is restricted)
 
-- Administrative workflows only: appointment scheduling, rescheduling, cancellation, patient lookup, and provider availability.
+## Research question
+
+Can a compact Qwen3 model be adapted to reliably identify an administrative intent, select the corresponding tool, extract arguments, and decide when clarification or explicit confirmation is required?
+
+The model is evaluated on structured proposal quality—not on medical knowledge or clinical decision-making.
+
+## Results
+
+The following results were produced by evaluating the base model and the LoRA adapter against the same 56-example test file (`data/generated/test.jsonl`).
+
+| Metric | Base Qwen3-1.7B | LoRA fine-tuned | Difference |
+|---|---:|---:|---:|
+| Intent accuracy | 100.00% | 98.21% | -1.79 pp |
+| Tool accuracy | 100.00% | 98.21% | -1.79 pp |
+| Exact argument accuracy | 78.57% (44/56) | **89.29% (50/56)** | **+10.72 pp** |
+| Proposal schema validity | 100.00% | 100.00% | Maintained |
+| Tool argument validity | 98.21% | 100.00% | +1.79 pp |
+| Clarification accuracy | 98.21% | 98.21% | No change |
+| Confirmation accuracy | 100.00% | 98.21% | -1.79 pp |
+
+The largest aggregate improvement was exact argument accuracy: six additional examples were fully correct. This is a modest, measurable improvement on this test set—not evidence of universal performance.
+
+### Exact argument accuracy by category
+
+| Category | Base | Fine-tuned |
+|---|---:|---:|
+| Create appointment | 85.71% | 100.00% |
+| Reschedule appointment | 42.86% | 57.14% |
+| Cancel appointment | 100.00% | 100.00% |
+| List appointments | 100.00% | 100.00% |
+| Check availability | 0.00% | 57.14% |
+| Find patient | 100.00% | 100.00% |
+| Clarification | 100.00% | 100.00% |
+
+Rescheduling remains a weak category. Intent and tool selection were already at ceiling for the base model, and the fine-tuned model regressed slightly on those metrics. See [the experiment report](docs/EXPERIMENT_REPORT.md) for the methodology and caveats.
+
+## Fine-tuning configuration
+
+The recorded training invocation was:
+
+```powershell
+python -m scripts.train_lora --epochs 3 --learning-rate 5e-5 --batch-size 1 --gradient-accumulation 8 --max-length 2048 --output-dir artifacts/clinicos-qwen3-final
+```
+
+The script defaults to the following LoRA configuration unless overridden:
+
+| Parameter | Value |
+|---|---:|
+| LoRA rank | 8 |
+| LoRA alpha | 16 |
+| LoRA dropout | 0.05 |
+| Target modules | q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj |
+| Epochs | 3 |
+| Learning rate | 5e-5 |
+| Per-device batch size | 1 |
+| Gradient accumulation | 8 |
+| Maximum sequence length | 2048 |
+
+The training pipeline validates the generated dataset before training and rejects examples whose supervised JSON target would be truncated. Prompt tokens are masked from the loss; the assistant's structured target is supervised.
+
+## Methodology and reproducibility
+
+- The base and adapter evaluations use the same held-out test file and 56 examples.
+- The test split is generated from held-out template groups. It is synthetic and relatively small; it should not be treated as a broad real-world benchmark.
+- Both aggregate metrics and category-level metrics are saved by `scripts.evaluate`.
+- The evaluation script writes predictions alongside each metrics JSON, enabling error analysis.
+- The benchmark numbers are specific to the local hardware and software environment. They are not a cloud-serving or production-throughput claim.
+
+Detailed methodology, results and limitations: [docs/EXPERIMENT_REPORT.md](docs/EXPERIMENT_REPORT.md).
+
+## Model and inference benchmark
+
+The adapter is published in a private Hugging Face repository:
+
+- Model repository: https://huggingface.co/divanshu-pareek/clinicos-qwen3
+- Base model: `Qwen/Qwen3-1.7B`
+- Adapter files are kept out of Git; local training artifacts and model snapshots are gitignored.
+
+A five-run local API benchmark on an NVIDIA GeForce RTX 4060 (8 GB) reported:
+
+| Measurement | Result |
+|---|---:|
+| Median API request latency | 4.765 s |
+| Median generated tokens | 65 |
+| Median decode throughput | 13.67 tokens/s |
+| Separate prompt-prefill probe | 311.4 ms |
+| Peak CUDA allocated memory | 3,562 MB |
+
+The prefill probe is a separate diagnostic forward pass, not part of the timed API request. These measurements describe one local setup and are not a base-vs-adapter speed comparison.
+
+## Scope and safety boundaries
+
+- Administrative workflows only: appointment creation, rescheduling, cancellation, appointment listing, provider availability, and patient lookup.
+- Synthetic demonstration records only. Do not enter real patient information or protected health information.
 - No diagnosis, symptom triage, treatment, or medication recommendations.
-- Synthetic demo records only. Never enter real patient information or protected health information.
-- The model proposes actions; backend schemas, tool registry, and confirmation policy remain authoritative.
-
-## Architecture
-
-- `app/`: FastAPI API, model adapter loading, validation, tool registry, SQLite data access, durable confirmation tokens, and audit events.
-- `frontend/`: React + TypeScript + Vite clinic operations dashboard.
-- `scripts/`: dataset validation, training, and evaluation utilities.
-- `tests/`: API, agent, model, and dataset tests.
-- `docs/`: security boundaries, engineering roadmap, and fine-tuning methodology.
-
-The fine-tuned Qwen3-1.7B LoRA adapter is stored locally at `artifacts/clinicos-qwen3-final/adapter` and is intentionally not committed to Git. The loader also accepts a Hugging Face adapter repository ID in `CLINICOS_ADAPTER_PATH`. After you publish the adapter, set that variable to your `owner/repository` ID; set `HF_TOKEN` only if the base model or adapter repository is private. Keep tokens in your local `.env` and never commit them.
+- Model output is a proposal. Backend schemas, tool permissions, and explicit confirmation gates remain authoritative for write actions.
+- The API and UI are local demonstration infrastructure, not a production clinic system. Do not expose the unauthenticated API publicly or connect it to real clinic systems.
 
 ## Run locally (Windows PowerShell)
 
-### 1. Backend
+### 1. Environment
 
 ```powershell
 cd "$HOME\Desktop\ClinicOS"
 .venv\Scripts\Activate.ps1
-$env:CLINICOS_ADAPTER_PATH = "artifacts/clinicos-qwen3-final/adapter"
-$env:CLINICOS_HOST = "127.0.0.1"
-$env:CLINICOS_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+pip install -r requirements-ml.txt
+```
+
+Install frontend dependencies when running the UI:
+
+```powershell
+cd frontend
+npm install
+```
+
+### 2. Configure the model
+
+For local adapter inference, configure `CLINICOS_ADAPTER_PATH` in your local `.env`:
+
+```env
+CLINICOS_ADAPTER_PATH=artifacts/clinicos-qwen3-final/adapter
+```
+
+For private Hugging Face download/cache, configure `HF_TOKEN`, `HF_REPO_ID=divanshu-pareek/clinicos-qwen3`, and `CLINICOS_MODEL_CACHE_DIR=models`. Keep the token in `.env`; never commit it. First download requires internet access; subsequent launches reuse local snapshots.
+
+### 3. Start the API and UI
+
+Backend:
+
+```powershell
+cd "$HOME\Desktop\ClinicOS"
+.venv\Scripts\Activate.ps1
 python -m scripts.run_api
 ```
 
-The API launcher binds to `127.0.0.1:8000` by default and refuses non-loopback hosts. A local tunnel should forward to this loopback address; do not bind the API to `0.0.0.0` for convenience. CORS accepts exact localhost origins and explicitly configured HTTPS origins only. For a trusted tunnel-hosted frontend, add its exact origin (for example, `https://your-project.example-tunnel.com`) to `CLINICOS_CORS_ORIGINS`; wildcard entries, plain-HTTP remote origins, paths, and `null` are rejected. CORS is not authentication: the API is still unauthenticated, so do not expose its routes through a public tunnel unless the tunnel provides an authenticated access layer.
-
-The local inference path automatically uses CUDA FP16 when an NVIDIA GPU is available, PyTorch SDPA attention, and per-request KV caching. Chat templates are tokenized directly in one pass. Startup warmup exercises a short autoregressive generation so the first user request does not pay model-load or initial-generation setup costs. Structured proposals default to 128 generated tokens (`CLINICOS_MAX_NEW_TOKENS`), with a hard upper bound of 192; raise the setting only if evaluation shows valid proposals are being truncated. CPU-only systems fall back to FP32.
-
-FastAPI's lifespan initializes the singleton model and loads/warmups the base weights plus LoRA adapter once during application startup. Model loading and all parse/profile/warmup work run on a dedicated single-worker executor, not the async event loop. A semaphore defaults to one in-flight model operation; additional requests wait up to 30 seconds, then receive HTTP 503 with `Retry-After`. Configure `CLINICOS_MAX_CONCURRENT_INFERENCES` and `CLINICOS_INFERENCE_QUEUE_TIMEOUT` only after measuring available memory. Shutdown drains the executor, releases model references, and clears cached CUDA allocations. `CLINICOS_EAGER_LOAD_MODEL=0` is intended for unit tests or special lightweight API-only runs; normal local runs should leave eager loading enabled.
-
-After startup, the optional warmup endpoint reuses the already-loaded model and runs a tiny forward pass:
-
-```powershell
-Invoke-RestMethod -Method Post http://127.0.0.1:8000/agent/warmup
-```
-
-The first warmup includes model loading; later requests reuse the same in-memory model. The dashboard also has a **Warm up AI** control and displays inference time for each proposal. The assistant streams generated text over `text/event-stream`; the final `proposal` event is emitted only after the complete output passes backend validation. The **Stop generating** control aborts the browser request, signals the generation stopping criteria, and releases the inference slot only after the worker exits. This reduces avoidable overhead, but generation speed still depends on your GPU, prompt length, and generated token count.
-
-To measure actual latency on your own PC after warmup, open another PowerShell window:
-
-```powershell
-cd "$HOME\Desktop\ClinicOS"
-.venv\Scripts\Activate.ps1
-python -m scripts.benchmark_inference --runs 5
-```
-
-The benchmark reports model load/warmup, prompt token count, a separate prompt-prefill timing, generation time, generated token count, decode tokens/second, and peak CUDA memory where available. It uses the same running API model and does not allocate a second copy. The prefill probe intentionally performs one extra forward pass for diagnosis; it is not included in timed parse requests. Compare median values across runs. The prefill-versus-request comparison is an estimate because the normal generation call combines prompt prefill and autoregressive decoding.
-
-The `GET /health` endpoint reports `api_status`, `model_loaded`, and `model_ready`. Model readiness becomes true after the startup warmup (or a successful `POST /agent/warmup` when eager loading is disabled). `GET /request-metrics?limit=100` returns recent method, route, status, request size, latency in milliseconds, and a short prompt fingerprint for agent prompt requests. The fingerprint is a one-way SHA-256 prefix; raw prompts are never written to this metrics table. Use the same prompt repeatedly and compare its fingerprint and latency rows when testing prompt changes. Metrics are stored in the same local SQLite database.
-
-API docs: http://127.0.0.1:8000/docs
-
-### 2. Seed the local demo workspace
-
-Run this before opening the dashboard:
-
-```powershell
-cd $HOME\Desktop\ClinicOS
-.venv\Scripts\Activate.ps1
-python -m scripts.seed_demo_data
-```
-
-The deterministic seed creates 220 synthetic patients, 12 providers across specialties, and approximately 900 appointments distributed across the previous 45 days and next 60 days. It is idempotent: running it again does not duplicate records. To deliberately replace all local patient, provider, and appointment rows before reseeding, use `python -m scripts.seed_demo_data --reset-demo-data` (this deletes those local rows).
-
-### 3. React frontend
-
-Open a second PowerShell window:
+Frontend in a second terminal:
 
 ```powershell
 cd "$HOME\Desktop\ClinicOS\frontend"
-npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The frontend defaults to the local API at `http://127.0.0.1:8000`. To override it, create `frontend/.env.local`:
+Open http://localhost:5173. API docs are at http://127.0.0.1:8000/docs.
 
-```env
-VITE_API_URL=http://127.0.0.1:8000
-```
+### 4. Reproduce evaluation
 
-### 4. Existing Streamlit evaluation UI
+Validate the dataset:
 
 ```powershell
-cd "$HOME\Desktop\ClinicOS"
-.venv\Scripts\Activate.ps1
-$env:CLINICOS_ADAPTER_PATH = "artifacts/clinicos-qwen3-final/adapter"
-python -m streamlit run ui/streamlit_app.py
+python -m scripts.validate_dataset
 ```
 
-## API surface
+Evaluate the base model:
 
-- `GET /health` (API liveness and model loaded/ready state)
-- `GET /request-metrics` (local request latency and prompt-fingerprint history)
-- `GET /tools`
-- `GET /appointments`
-- `GET /patients`
-- `GET /doctors`
-- `GET /dashboard/summary`
-- `GET /audit-events`
-- `POST /agent/warmup` (load and warm the local model before a demo)
-- `POST /agent/parse` (SSE token stream; the dashboard uses this endpoint and can cancel generation)
-- `POST /agent/parse/json` (non-streaming JSON compatibility endpoint)
-- `POST /agent/proposals/validate`
-- `POST /tools/execute`
+```powershell
+python -m scripts.evaluate --base-only --output runs/base/metrics.json
+```
 
-## Tests
+Evaluate the fine-tuned adapter:
+
+```powershell
+python -m scripts.evaluate --adapter artifacts/clinicos-qwen3-final/adapter --output runs/finetuned/metrics.json
+```
+
+Train the adapter (requires the training dataset and ML dependencies):
+
+```powershell
+python -m scripts.train_lora --epochs 3 --learning-rate 5e-5 --batch-size 1 --gradient-accumulation 8 --max-length 2048 --output-dir artifacts/clinicos-qwen3-final
+```
+
+Run the local inference benchmark while the API is running:
+
+```powershell
+python -m scripts.benchmark_inference --runs 5
+```
+
+Run backend tests:
 
 ```powershell
 pytest -q
 ```
 
-Frontend production build:
+Build the frontend:
 
 ```powershell
 cd frontend
-npm install
 npm run build
 ```
 
-## Model evaluation
+## Repository layout
 
-The official held-out evaluation report is `runs/final/metrics.json` (generated locally; not committed). Preserve the official test split and report. The dataset contains synthetic examples only. The LoRA adapter was trained locally; do not retrain or alter the held-out test set when reproducing the reported benchmark.
+- `scripts/generate_dataset.py`: deterministic synthetic SFT data generation and split construction.
+- `scripts/validate_dataset.py`: dataset quality gates.
+- `scripts/train_lora.py`: LoRA supervised fine-tuning.
+- `scripts/evaluate.py`: structured-output evaluation and prediction export.
+- `scripts/benchmark_inference.py`: local API latency and GPU-memory benchmark.
+- `app/`: prompt construction, model loading, proposal validation and controlled tools.
+- `frontend/`: minimal demonstration interface.
+- `tests/`: automated tests.
+- `docs/EXPERIMENT_REPORT.md`: experiment results and limitations.
 
-## Current limitations
+## Limitations and next research directions
 
-Authentication, authorization, tenant isolation, PostgreSQL/Alembic, production-grade distributed inference, rate limiting, and deployment hardening are not complete. The React dashboard reads its schedule and top-level counts from the local SQLite database. Assistant proposals and execution results are rendered as readable field summaries rather than raw JSON. The seeded dataset is synthetic and intended for local workflow testing. The API and audit feed are unauthenticated and intended for local development only. Do not expose this application publicly or connect real clinic systems.
+The held-out evaluation has only 56 examples and uses synthetic, template-based data. Results may overestimate performance on varied real user language. The fine-tuned model's rescheduling accuracy remains limited, and intent/tool/confirmation metrics did not all improve. A stronger follow-up study would use a larger independently authored test set, more paraphrase diversity, repeated training seeds, confidence intervals, and targeted error analysis—without tuning on the test set.
 
-See [docs/SECURITY.md](docs/SECURITY.md) and [docs/ROADMAP.md](docs/ROADMAP.md) before running the project.
-
-
-## Publish the fine-tuned model to Hugging Face
-
-The training script saves the LoRA adapter and tokenizer under
-`artifacts/clinicos-qwen3-final/adapter`. Model artifacts are intentionally
-excluded from Git. Copy `.env.example` to `.env`, then set a Hugging Face
-write token and your private model repository ID:
-
-```env
-HF_TOKEN=your_new_hugging_face_token
-HF_REPO_ID=your-username/clinicos-qwen3
-```
-
-Install the ML dependencies and publish the adapter:
-
-```powershell
-pip install -r requirements-ml.txt
-python -m scripts.push_to_hf
-```
-
-To publish a standalone merged Transformers model instead (requires enough RAM,
-VRAM, and disk space for the full base model):
-
-```powershell
-python -m scripts.push_to_hf --merge
-```
-
-The publisher creates a private model repository, uploads only model weights,
-configuration and tokenizer assets, and generates a model card. It deliberately
-excludes checkpoints, optimizer states, logs, and Python caches.
-
-For private-repository inference, set `HF_TOKEN` and `HF_REPO_ID` in the
-local `.env`. At API startup ClinicOS downloads the private adapter snapshot
-and its base model into the gitignored `models/` directory before warmup.
-Subsequent launches reuse those local snapshots; inference uses local paths and
-does not need to fetch model files again. The first download still requires an
-internet connection. Keep `.env` private and never commit tokens.
+ClinicOS is a fine-tuning experiment with a small inference demo, not a clinical product.
