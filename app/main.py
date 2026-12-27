@@ -1,9 +1,12 @@
 from contextlib import asynccontextmanager
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import os
 import secrets
 from datetime import date
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
@@ -26,9 +29,40 @@ from app.tools import ToolError
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(application: FastAPI):
+    """Initialize shared resources once and release them after requests drain."""
     init_db()
-    yield
+    from app.llm import LocalHuggingFaceModel
+
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clinicos-inference")
+    application.state.inference_executor = executor
+    application.state.inference_semaphore = asyncio.Semaphore(
+        max(1, int(os.getenv("CLINICOS_MAX_CONCURRENT_INFERENCES", "1")))
+    )
+    application.state.inference_timeout = max(
+        1.0, float(os.getenv("CLINICOS_INFERENCE_QUEUE_TIMEOUT", "30"))
+    )
+
+    global _local_model
+    if _local_model is None:
+        _local_model = LocalHuggingFaceModel()
+    model = _local_model
+
+    try:
+        eager_load = os.getenv("CLINICOS_EAGER_LOAD_MODEL", "1").strip().lower()
+        if eager_load not in {"0", "false", "no"}:
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(executor, model.warmup)
+        yield
+    finally:
+        try:
+            if model.is_loaded:
+                loop = asyncio.get_running_loop()
+                await loop.run_in_executor(executor, model.close)
+        finally:
+            await asyncio.to_thread(executor.shutdown, wait=True, cancel_futures=False)
+            application.state.inference_executor = None
+            application.state.inference_semaphore = None
 
 
 app = FastAPI(
@@ -145,16 +179,40 @@ def get_audit_events(limit: int = Query(default=50, ge=1, le=200)):
     return {"data": list_audit_events(limit)}
 
 
-@app.post("/agent/parse", response_model=AgentProposal)
-def parse_agent_message(request: AgentMessageRequest):
-    from app.agent import validate_agent_proposal
-    from app.llm import LocalHuggingFaceModel, ModelOutputError
+async def _run_inference(request: Request, function, *args):
+    """Run model work on the bounded worker and apply async queue backpressure."""
+    semaphore = request.app.state.inference_semaphore
+    try:
+        await asyncio.wait_for(
+            semaphore.acquire(),
+            timeout=request.app.state.inference_timeout,
+        )
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="The local model is busy. Please retry shortly.",
+            headers={"Retry-After": "2"},
+        ) from exc
 
     try:
-        # Keep model loading lazy. FastAPI runs sync endpoints in its worker pool,
-        # so generation does not block the event loop.
-        model = get_local_model()
-        proposal = model.propose(request.message)
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            request.app.state.inference_executor,
+            partial(function, *args),
+        )
+    finally:
+        semaphore.release()
+
+
+@app.post("/agent/parse", response_model=AgentProposal)
+async def parse_agent_message(request: AgentMessageRequest, http_request: Request):
+    from app.agent import validate_agent_proposal
+    from app.llm import ModelOutputError
+
+    try:
+        proposal = await _run_inference(
+            http_request, get_local_model().propose, request.message
+        )
         validated = validate_agent_proposal(proposal)
         record_audit_event(
             "proposal_created", validated.tool, "success",
@@ -170,6 +228,7 @@ _local_model = None
 
 
 def get_local_model():
+    """Return the process-wide model instance initialized by lifespan."""
     global _local_model
     if _local_model is None:
         from app.llm import LocalHuggingFaceModel
@@ -177,12 +236,13 @@ def get_local_model():
     return _local_model
 
 
-
 @app.post("/agent/profile")
-def profile_agent_prompt(request: AgentMessageRequest):
-    """Run an explicit diagnostic prompt pass to estimate prefill cost."""
+async def profile_agent_prompt(request: AgentMessageRequest, http_request: Request):
+    """Run a diagnostic prompt pass on the bounded inference worker."""
     try:
-        return get_local_model().profile_prompt(request.message)
+        return await _run_inference(
+            http_request, get_local_model().profile_prompt, request.message
+        )
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -197,11 +257,10 @@ def get_agent_diagnostics():
 
 
 @app.post("/agent/warmup")
-def warmup_agent():
-    """Explicitly load and warm the local model before a live demo."""
+async def warmup_agent(http_request: Request):
+    """Warm the initialized model without blocking the event loop."""
     try:
-        model = get_local_model()
-        return model.warmup()
+        return await _run_inference(http_request, get_local_model().warmup)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
