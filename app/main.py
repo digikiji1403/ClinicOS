@@ -57,7 +57,7 @@ async def lifespan(application: FastAPI):
     finally:
         try:
             close_model = getattr(model, "close", None)
-            if model.is_loaded and callable(close_model):
+            if getattr(model, "is_loaded", False) and callable(close_model):
                 loop = asyncio.get_running_loop()
                 await loop.run_in_executor(executor, close_model)
         finally:
