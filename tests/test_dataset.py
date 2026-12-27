@@ -23,7 +23,7 @@ def test_dataset_generation_creates_valid_grouped_splits(tmp_path: Path):
         assert all(record["split"] == split for record in records)
         all_records.extend(records)
 
-    assert len(all_records) == 740
+    assert len(all_records) == 820
     group_splits = {}
     for record in all_records:
         previous = group_splits.setdefault(record["split_group"], record["split"])
