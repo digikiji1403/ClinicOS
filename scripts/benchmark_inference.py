@@ -41,7 +41,7 @@ def main():
         for index in range(args.runs):
             started = time.perf_counter()
             response = client.post(
-                f"{args.api_url}/agent/parse",
+                f"{args.api_url}/agent/parse/json",
                 json={"message": args.message},
             )
             response.raise_for_status()
