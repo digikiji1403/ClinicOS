@@ -208,6 +208,78 @@ class LocalHuggingFaceModel:
             "device": str(input_device),
         }
 
+    def prepare_stream(self, user_message: str):
+        """Prepare a cancellable Transformers token streamer on the inference worker."""
+        self._load()
+        from threading import Event
+        from transformers import StoppingCriteria, StoppingCriteriaList, TextIteratorStreamer
+
+        timezone_name = os.getenv("CLINICOS_TIMEZONE", "Asia/Kolkata")
+        now = datetime.now(ZoneInfo(timezone_name))
+        messages = [
+            {"role": "system", "content": build_system_message(now.isoformat(), timezone_name)},
+            {"role": "user", "content": user_message},
+        ]
+        inputs = self._encode_messages(messages)
+        input_device = self._model.get_input_embeddings().weight.device
+        inputs = {key: value.to(input_device) for key, value in inputs.items()}
+
+        stop_event = Event()
+
+        class StopOnRequest(StoppingCriteria):
+            def __call__(self, input_ids, scores, **kwargs):
+                return stop_event.is_set()
+
+        streamer = TextIteratorStreamer(
+            self._tokenizer,
+            skip_prompt=True,
+            skip_special_tokens=True,
+            timeout=0.25,
+        )
+        max_new_tokens = min(192, max(32, int(os.getenv("CLINICOS_MAX_NEW_TOKENS", "128"))))
+        generation_kwargs = {
+            **inputs,
+            "streamer": streamer,
+            "max_new_tokens": max_new_tokens,
+            "do_sample": False,
+            "use_cache": True,
+            "pad_token_id": self._tokenizer.pad_token_id,
+            "eos_token_id": self._tokenizer.eos_token_id,
+            "stopping_criteria": StoppingCriteriaList([StopOnRequest()]),
+        }
+        return streamer, generation_kwargs, stop_event
+
+    def run_stream(self, streamer, generation_kwargs, stop_event) -> dict:
+        """Run generation in the dedicated inference thread; the streamer yields chunks."""
+        from time import perf_counter
+
+        device = self._model.get_input_embeddings().weight.device
+        self._sync_device(device)
+        started = perf_counter()
+        try:
+            with self._torch.inference_mode():
+                self._model.generate(**generation_kwargs)
+        except BaseException:
+            # Unblock the async consumer if generation fails before streamer.end().
+            streamer.end()
+            raise
+        self._sync_device(device)
+        elapsed_ms = (perf_counter() - started) * 1000
+        stats = {
+            "generation_ms": round(elapsed_ms, 2),
+            "device": str(device),
+            "stopped": stop_event.is_set(),
+        }
+        self._last_inference_stats = stats
+        return stats
+
+    def validate_stream_output(self, generated_text: str) -> AgentProposal:
+        """Validate the complete streamed response using the same strict schema."""
+        try:
+            return AgentProposal.model_validate(extract_json_object(generated_text))
+        except Exception as exc:
+            raise ModelOutputError(f"Could not validate model output: {exc}") from exc
+
     def propose(self, user_message: str) -> AgentProposal:
         self._load()
         timezone_name = os.getenv("CLINICOS_TIMEZONE", "Asia/Kolkata")
