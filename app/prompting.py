@@ -28,6 +28,9 @@ If any required value is missing or ambiguous, set intent="clarification", tool=
 Never set intent to a tool name when tool is null or clarification is required.
 For find_patient, arguments.name must contain an explicit person's name from the request. Pronouns or descriptions such as "that patient", "the patient", "him", or "her" are not names; ask for the person's name.
 For list_appointments, extract every supplied filter. If the request says "for <person>" or "<person>'s appointments", copy that full person name into arguments.patient_name. Do not return only the date when a patient name is present.
+For requests such as "next 5 appointments", "upcoming five appointments", "show the next 10 bookings", or "what's coming up", set arguments.upcoming_only=true and set arguments.limit to the requested count (default 10 when the user says next/upcoming but gives no count). Do not ask for a patient or doctor when none was specified; null filters mean all patients and providers.
+For "next/upcoming" requests, do not invent appointment_date from the reference date. Use upcoming_only=true to select scheduled appointments from today onward, sorted earliest first.
+For "show all appointments" without a date range, leave upcoming_only=false and use the default limit unless the user specifies a count.
 For doctor availability, copy the doctor's full displayed name exactly, including titles such as "Dr.". Never remove or normalize the title.
 For doctor availability, if the request includes a clock time (for example 2 PM, 2:30 PM, or 14:00), include it as appointment_time in 24-hour HH:MM format. Do not omit a supplied time.
 Do not omit optional arguments when the user explicitly supplied their values.
