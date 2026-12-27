@@ -50,8 +50,10 @@ def _prepare_huggingface_model_cache() -> None:
     repo_dir = model_root / safe_repo_name
     repo_dir.mkdir(parents=True, exist_ok=True)
 
-    if not (repo_dir / "config.json").exists() and not (repo_dir / "adapter_config.json").exists():
+    repo_marker = repo_dir / ".snapshot_complete"
+    if not repo_marker.exists():
         snapshot_download(repo_id=repo_id, repo_type="model", local_dir=str(repo_dir), token=token)
+        repo_marker.touch()
 
     adapter_config_path = repo_dir / "adapter_config.json"
     if adapter_config_path.exists():
@@ -60,8 +62,10 @@ def _prepare_huggingface_model_cache() -> None:
             "CLINICOS_MODEL_ID", "Qwen/Qwen3-1.7B"
         )
         base_dir = model_root / "base-model"
-        if not (base_dir / "config.json").exists():
+        base_marker = base_dir / ".snapshot_complete"
+        if not base_marker.exists():
             snapshot_download(repo_id=base_model_id, repo_type="model", local_dir=str(base_dir), token=token)
+            base_marker.touch()
         os.environ["CLINICOS_MODEL_ID"] = str(base_dir)
         os.environ["CLINICOS_ADAPTER_PATH"] = str(repo_dir)
     elif (repo_dir / "config.json").exists():
