@@ -1,4 +1,8 @@
 from datetime import date, timedelta
+import os
+
+# Unit tests must not download or initialize the real local LLM at app startup.
+os.environ.setdefault("CLINICOS_EAGER_LOAD_MODEL", "0")
 
 from fastapi.testclient import TestClient
 
