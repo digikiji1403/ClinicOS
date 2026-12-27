@@ -280,8 +280,8 @@ async def parse_agent_message_stream(request: AgentMessageRequest, http_request:
                 if chunk:
                     generated_text += chunk
                     yield (
-                        "event: token\\n"
-                        f"data: {json.dumps({'text': chunk}, ensure_ascii=False)}\\n\\n"
+                        "event: token\n"
+                        f"data: {json.dumps({'text': chunk}, ensure_ascii=False)}\n\n"
                     )
 
             stats = await asyncio.shield(worker_future)
@@ -292,11 +292,11 @@ async def parse_agent_message_stream(request: AgentMessageRequest, http_request:
                     "proposal_created", proposal.tool, "success",
                     {"intent": proposal.intent, "requires_confirmation": proposal.requires_confirmation},
                 )
-                yield f"event: proposal\\ndata: {proposal.model_dump_json()}\\n\\n"
+                yield f"event: proposal\ndata: {proposal.model_dump_json()}\n\n"
             else:
-                yield "event: stopped\\ndata: {}\\n\\n"
-            yield f"event: stats\\ndata: {json.dumps(stats)}\\n\\n"
-            yield "event: done\\ndata: {}\\n\\n"
+                yield "event: stopped\ndata: {}\n\n"
+            yield f"event: stats\ndata: {json.dumps(stats)}\n\n"
+            yield "event: done\ndata: {}\n\n"
         except asyncio.CancelledError:
             stop_event.set()
             raise
@@ -305,7 +305,7 @@ async def parse_agent_message_stream(request: AgentMessageRequest, http_request:
                 "proposal_created", None, "error",
                 {"error_type": type(exc).__name__},
             )
-            yield f"event: error\\ndata: {json.dumps({'detail': str(exc)})}\\n\\n"
+            yield f"event: error\ndata: {json.dumps({'detail': str(exc)})}\n\n"
         finally:
             if not worker_finished:
                 stop_event.set()
