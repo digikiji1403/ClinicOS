@@ -104,6 +104,45 @@ def list_audit_events(limit: int = 50):
     return events
 
 
+
+def record_request_metric(method: str, path: str, status_code: int,
+                         latency_ms: float, request_size_bytes: int,
+                         prompt_fingerprint: str | None = None):
+    """Persist minimal request telemetry; never store raw request or prompt text."""
+    with get_connection() as conn:
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS request_metrics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                method TEXT NOT NULL,
+                path TEXT NOT NULL,
+                status_code INTEGER NOT NULL,
+                latency_ms REAL NOT NULL,
+                request_size_bytes INTEGER NOT NULL DEFAULT 0,
+                prompt_fingerprint TEXT,
+                created_at REAL NOT NULL
+            )"""
+        )
+        conn.execute(
+            """INSERT INTO request_metrics
+               (method, path, status_code, latency_ms, request_size_bytes,
+                prompt_fingerprint, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (method[:10], path[:200], int(status_code), round(float(latency_ms), 3),
+             max(0, int(request_size_bytes)), prompt_fingerprint, time.time()),
+        )
+
+
+def list_request_metrics(limit: int = 100):
+    with get_connection() as conn:
+        rows = conn.execute(
+            """SELECT id, method, path, status_code, latency_ms,
+                      request_size_bytes, prompt_fingerprint, created_at
+               FROM request_metrics ORDER BY id DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def init_db():
     with get_connection() as conn:
         conn.executescript(
