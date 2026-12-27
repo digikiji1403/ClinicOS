@@ -187,6 +187,56 @@ def test_model_warmup_endpoint_uses_cached_model(monkeypatch):
     monkeypatch.setattr(main, "_local_model", None)
 
 
+
+def test_agent_parse_stream_emits_incremental_tokens_and_validated_proposal(monkeypatch):
+    import threading
+    import app.main as main
+    from app.schemas import AgentProposal
+
+    class FakeStreamer:
+        def __init__(self):
+            self.chunks = iter(['{"intent":', ' "check_availability"}'])
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            return next(self.chunks)
+
+    class FakeModel:
+        is_loaded = True
+
+        def prepare_stream(self, message):
+            assert message == "check clinic availability"
+            return FakeStreamer(), {}, threading.Event()
+
+        def run_stream(self, streamer, generation_kwargs, stop_event):
+            return {"generation_ms": 1.0, "device": "cpu", "stopped": False}
+
+        def validate_stream_output(self, generated_text):
+            assert generated_text == '{"intent": "check_availability"}'
+            return AgentProposal(
+                intent="check_availability",
+                tool=None,
+                arguments={},
+                requires_clarification=True,
+                requires_confirmation=False,
+            )
+
+    monkeypatch.setattr(main, "_local_model", FakeModel())
+    with TestClient(app) as client:
+        response = client.post(
+            "/agent/parse/stream",
+            json={"message": "check clinic availability"},
+        )
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        assert 'event: token\\ndata: {"text": "{\\"intent\\":"}' in response.text
+        assert "event: proposal\\ndata:" in response.text
+        assert "event: done\\ndata: {}" in response.text
+    monkeypatch.setattr(main, "_local_model", None)
+
+
 def test_agent_diagnostics_is_safe_before_model_load(monkeypatch):
     import app.main as main
 
