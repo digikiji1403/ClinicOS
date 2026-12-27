@@ -130,8 +130,9 @@ def health():
     model_loaded = bool(_local_model and _local_model.is_loaded)
     model_ready = bool(getattr(app.state, "model_ready", False) and model_loaded)
     return {
-        "status": "ready" if model_ready else "not_ready",
+        "status": "ok",
         "api_status": "ok",
+        "readiness": "ready" if model_ready else "not_ready",
         "service": "ClinicOS API",
         "version": "0.3.0",
         "model_loaded": model_loaded,
