@@ -232,6 +232,7 @@ def test_agent_parse_stream_emits_incremental_tokens_and_validated_proposal(monk
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/event-stream")
         assert "event: token\ndata:" in response.text
+        assert '"text":' in response.text
         assert "event: proposal\ndata:" in response.text
         assert "event: done\ndata: {}" in response.text
     monkeypatch.setattr(main, "_local_model", None)
