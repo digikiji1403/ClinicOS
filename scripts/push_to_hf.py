@@ -25,7 +25,7 @@ _IGNORED_PARTS = {
 
 def is_publishable_file(path: Path) -> bool:
     """Allow model/config/tokenizer artifacts only; reject training debris."""
-    if any(part.lower() in _IGNORED_PARTS for part in path.parts):
+    if any(part.lower() in _IGNORED_PARTS or part.lower().startswith("checkpoint-") for part in path.parts):
         return False
     name = path.name.lower()
     if name.startswith("checkpoint-") or "optimizer" in name or name.endswith((".log", ".jsonl")):
