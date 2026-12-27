@@ -129,7 +129,11 @@ def list_appointments(args: ListAppointmentsArgs):
     if args.doctor_name:
         query += " AND d.name = ? COLLATE NOCASE"
         params.append(args.doctor_name.strip())
-    query += " ORDER BY a.appointment_date, a.appointment_time, a.id"
+    if args.upcoming_only:
+        query += " AND a.appointment_date >= ? AND a.status = 'scheduled'"
+        params.append(date.today().isoformat())
+    query += " ORDER BY a.appointment_date, a.appointment_time, a.id LIMIT ?"
+    params.append(args.limit)
     with get_connection() as conn:
         rows = conn.execute(query, params).fetchall()
         return [dict(row) for row in rows]
