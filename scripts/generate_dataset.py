@@ -229,6 +229,22 @@ def make_templates():
             patient = PATIENTS[(r + i) % len(PATIENTS)]
             doctor = DOCTORS[(r + i) % len(DOCTORS)]
             prompt = p.format(patient=patient, doctor=doctor)
+            # Repeated rows from one template group must not become duplicate prompts.
+            # Keep the canonical next-five phrase once in the held-out group, and
+            # rotate natural paraphrase prefixes for its other generated variants.
+            variant = (r // 70) % 8
+            if not (i == 9 and variant == 1):
+                prefixes = [
+                    "For the reception team's schedule: ",
+                    "Please show this upcoming schedule: ",
+                    "At the clinic front desk, ",
+                    "For the appointment calendar, ",
+                    "I need this schedule view: ",
+                    "For today's operations review, ",
+                    "Please prepare this list: ",
+                    "From the scheduling desk: ",
+                ]
+                prompt = prefixes[variant] + prompt
             arguments = {"upcoming_only": True, "limit": n}
             if f in ("patient", "both"):
                 arguments["patient_name"] = patient
