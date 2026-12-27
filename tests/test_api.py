@@ -235,6 +235,14 @@ def test_agent_parse_stream_emits_incremental_tokens_and_validated_proposal(monk
         assert '"text":' in response.text
         assert "event: proposal\ndata:" in response.text
         assert "event: done\ndata: {}" in response.text
+
+        from app.database import list_request_metrics
+        metric = next(
+            row for row in list_request_metrics(20)
+            if row["path"] == "/agent/parse"
+        )
+        assert metric["prompt_fingerprint"]
+        assert len(metric["prompt_fingerprint"]) == 16
     monkeypatch.setattr(main, "_local_model", None)
 
 
@@ -316,7 +324,8 @@ def test_health_distinguishes_api_from_model_readiness(monkeypatch):
     with TestClient(app) as client:
         payload = client.get("/health").json()
         assert payload["api_status"] == "ok"
-        assert payload["status"] == "not_ready"
+        assert payload["status"] == "ok"
+        assert payload["readiness"] == "not_ready"
         assert payload["model_loaded"] is False
         assert payload["model_ready"] is False
 
