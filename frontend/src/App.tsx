@@ -4,7 +4,7 @@ import {
   Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp,
   Clock3, Command, FileText, LayoutDashboard, Menu, MessageSquareText,
   MoreHorizontal, Plus, Search, Settings2, ShieldCheck, Sparkles, Stethoscope,
-  Users, X, LoaderCircle, AlertCircle, Send, CalendarCheck, UserRound,
+  Users, X, LoaderCircle, AlertCircle, Send, CalendarCheck, UserRound, Sun, Moon, Copy, History,
 } from "lucide-react";
 
 type Proposal = {
@@ -13,6 +13,7 @@ type Proposal = {
   requires_confirmation: boolean; reason?: string | null;
 };
 type Execution = { status: string; message?: string; result?: unknown; confirmation_token?: string; tool: string };
+type HistoryEntry = { id: string; prompt: string; response: string; status: "generating" | "complete" | "stopped" | "error"; createdAt: number };
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 type Appointment = { id: number; patient: string; doctor: string; specialty: string; date: string; time: string; status: string };
@@ -38,6 +39,10 @@ function App() {
   const [warmingModel, setWarmingModel] = useState(false);
   const [inferenceMs, setInferenceMs] = useState<number | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">(() => { try { return localStorage.getItem("clinicos-theme") === "dark" ? "dark" : "light"; } catch { return "light"; } });
+  const [history, setHistory] = useState<HistoryEntry[]>(() => { try { return JSON.parse(localStorage.getItem("clinicos-history") || "[]") as HistoryEntry[]; } catch { return []; } });
+  const [retryKind, setRetryKind] = useState<"analyze" | "warmup" | null>(null);
+  const historyIdRef = useRef<string | null>(null);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [patients, setPatients] = useState<{ id: number; name: string }[]>([]);
   const [doctors, setDoctors] = useState<{ id: number; name: string; specialty: string }[]>([]);
@@ -48,6 +53,42 @@ function App() {
   const today = useMemo(() => new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(new Date()), []);
   const todayISO = new Date().toLocaleDateString("en-CA");
   const todayAppointments = appointments.filter(a => a.date === todayISO && a.status === "scheduled");
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem("clinicos-theme", theme); } catch { /* storage can be disabled */ }
+  }, [theme]);
+
+  useEffect(() => {
+    try { localStorage.setItem("clinicos-history", JSON.stringify(history.slice(0, 30))); } catch { /* storage can be disabled */ }
+  }, [history]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const editing = target?.tagName === "TEXTAREA" || target?.tagName === "INPUT";
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault();
+        if (!busy && query.trim()) analyze();
+      } else if (event.key === "Escape" && isGenerating) {
+        event.preventDefault();
+        stopGeneration();
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        document.getElementById("assistant-input")?.focus();
+      } else if (!editing && (event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "c" && streamText) {
+        event.preventDefault();
+        void copyText(streamText);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy, query, isGenerating, streamText]);
+
+  async function copyText(value: string) {
+    try { await navigator.clipboard.writeText(value); }
+    catch { setError("Clipboard access is unavailable in this browser."); }
+  }
 
   useEffect(() => {
     let active = true;
@@ -113,19 +154,20 @@ function App() {
 
   async function warmupModel() {
     if (warmingModel || modelReady) return;
-    setWarmingModel(true); setError("");
+    setWarmingModel(true); setError(""); setRetryKind(null);
     try {
       const response = await fetch(`${API_URL}/agent/warmup`, { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not warm up the local model.");
       setModelReady(true); setApiOnline(true);
-    } catch (e) { setError(e instanceof Error ? e.message : "Model warmup failed."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Model warmup failed."); setRetryKind("warmup"); }
     finally { setWarmingModel(false); }
   }
 
   function stopGeneration() {
     generationController.current?.abort();
     setIsGenerating(false);
+    if (historyIdRef.current) setHistory(items => items.map(item => item.id === historyIdRef.current ? { ...item, status: "stopped" } : item));
   }
 
   async function analyze() {
@@ -133,7 +175,10 @@ function App() {
     const controller = new AbortController();
     generationController.current = controller;
     setBusy(true); setIsGenerating(true); setStreamText("");
-    setError(""); setResult(null); setPending(null); setProposal(null);
+    setError(""); setRetryKind(null); setResult(null); setPending(null); setProposal(null);
+    const historyId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    historyIdRef.current = historyId;
+    setHistory(items => [{ id: historyId, prompt: query.trim(), response: "", status: "generating", createdAt: Date.now() }, ...items].slice(0, 30));
     const startedAt = performance.now();
     try {
       const response = await fetch(`${API_URL}/agent/parse`, {
@@ -144,6 +189,7 @@ function App() {
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
+        if (response.status === 503 || response.status === 502) setRetryKind("analyze");
         throw new Error(data.detail || "The request could not be analyzed.");
       }
       if (!response.body) throw new Error("Streaming is not supported by this browser.");
@@ -165,8 +211,10 @@ function App() {
         if (eventName === "token") {
           const payload = JSON.parse(payloadText) as { text: string };
           setStreamText(previous => previous + payload.text);
+          setHistory(items => items.map(item => item.id === historyId ? { ...item, response: item.response + payload.text } : item));
         } else if (eventName === "proposal") {
           setProposal(JSON.parse(payloadText) as Proposal);
+          setHistory(items => items.map(item => item.id === historyId ? { ...item, status: "complete" } : item));
           receivedProposal = true;
         } else if (eventName === "error") {
           const payload = JSON.parse(payloadText) as { detail?: string };
@@ -196,6 +244,8 @@ function App() {
     } catch (e) {
       if (!(e instanceof DOMException && e.name === "AbortError")) {
         setError(e instanceof Error ? e.message : "Unable to reach ClinicOS API.");
+        setHistory(items => items.map(item => item.id === historyId ? { ...item, status: "error" } : item));
+        if (!navigator.onLine) setRetryKind("analyze");
       }
     } finally {
       if (generationController.current === controller) generationController.current = null;
@@ -231,14 +281,14 @@ function App() {
       </aside>
       {mobileNav && <button aria-label="Close navigation" className="mobile-backdrop" onClick={() => setMobileNav(false)} />}
       <main className="main-area">
-        <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{active}</strong></div></div><div className="topbar-actions"><button className="search-trigger" onClick={() => document.getElementById("assistant-input")?.focus()}><Search size={15}/><span>Search anything</span><kbd>⌘ K</kbd></button><button className="icon-button notification"><Bell size={18}/><i/></button><div className="top-avatar">DP</div></div></header>
+        <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <ChevronRight size={14}/> <strong>{active}</strong></div></div><div className="topbar-actions"><button className="search-trigger" onClick={() => document.getElementById("assistant-input")?.focus()}><Search size={15}/><span>Search anything</span><kbd>⌘ K</kbd></button><button className="icon-button theme-toggle" aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => setTheme(value => value === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button notification"><Bell size={18}/><i/></button><div className="top-avatar">DP</div></div></header>
         <div className="page-content">
           <div className="page-heading"><div><div className="eyebrow">{today}</div><h1>{active === "Overview" ? "Your clinic at a glance" : active}</h1><p className="page-subtitle">{active === "Overview" ? "Here’s what’s happening at your clinic today." : `Stay on top of your clinic’s ${active.toLowerCase()}.`}</p></div><div className="heading-actions"><button className="button button-secondary" onClick={refreshWorkspace} disabled={dataLoading}><Activity size={14}/>{dataLoading ? "Refreshing…" : "Refresh data"}</button><button className="button button-secondary" onClick={checkApi}><span className={`status-dot ${apiOnline === false ? "offline" : ""}`}/>{apiOnline === null ? "Check system" : apiOnline ? "System online" : "API offline"}</button><button className="button button-secondary" onClick={warmupModel} disabled={warmingModel || modelReady}>{warmingModel ? <LoaderCircle size={14} className="spin"/> : <Sparkles size={14}/>} {modelReady ? "AI model ready" : warmingModel ? "Loading model…" : "Warm up AI"}</button><button className="button button-primary" onClick={() => setActive("Appointments")}><Plus size={16}/> New appointment</button></div></div>
           {active === "Overview" && <><section className="metric-grid">
-            <Metric icon={<CalendarCheck size={18}/>} label="Appointments today" value={summary ? String(summary.appointments_today) : "—"} delta="Live" note="from clinic database" positive />
-            <Metric icon={<Users size={18}/>} label="Total patients" value={summary ? summary.patients_total.toLocaleString() : "—"} delta="Live" note="synthetic demo records" positive />
-            <Metric icon={<Clock3 size={18}/>} label="Care team" value={summary ? String(summary.doctors_total) : "—"} delta="Live" note="registered providers" positive />
-            <Metric icon={<Activity size={18}/>} label="Upcoming appointments" value={summary ? String(summary.upcoming_appointments) : "—"} delta="Live" note="scheduled from today" positive />
+            <Metric icon={<CalendarCheck size={18}/>} label="Appointments today" value={summary ? String(summary.appointments_today) : "—"} loading={dataLoading} delta="Live" note="from clinic database" positive />
+            <Metric icon={<Users size={18}/>} label="Total patients" value={summary ? summary.patients_total.toLocaleString() : "—"} loading={dataLoading} delta="Live" note="synthetic demo records" positive />
+            <Metric icon={<Clock3 size={18}/>} label="Care team" value={summary ? String(summary.doctors_total) : "—"} loading={dataLoading} delta="Live" note="registered providers" positive />
+            <Metric icon={<Activity size={18}/>} label="Upcoming appointments" value={summary ? String(summary.upcoming_appointments) : "—"} loading={dataLoading} delta="Live" note="scheduled from today" positive />
           </section>
           <div className="content-grid">
             <section className="panel appointments-panel">
@@ -251,10 +301,14 @@ function App() {
               <div className="assistant-heading"><div className="assistant-symbol"><Sparkles size={18}/></div><div><h2>ClinicOS assistant</h2><p>Operations, made conversational</p></div><span className="ai-live"><i/> AI</span></div>
               <div className="assistant-intro"><div className="assistant-orb"><Sparkles size={23}/></div><h3>How can I help today?</h3><p>Ask me to manage appointments, find patient records, or check provider availability.</p></div>
               <div className="suggestion-list"><button onClick={() => setQuery("Show me all appointments for February 12, 2027.")}> <CalendarDays size={15}/> View appointments <ArrowUpRight size={13}/></button><button onClick={() => setQuery("Check Dr. Asha Rao's availability for tomorrow.")}><Clock3 size={15}/> Check provider availability <ArrowUpRight size={13}/></button><button onClick={() => setQuery("Find the patient record for Alex Morgan.")}><UserRound size={15}/> Find a patient <ArrowUpRight size={13}/></button></div>
-              <div className="assistant-composer"><textarea id="assistant-input" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); analyze(); } }} placeholder="Tell me what needs to get done..." rows={3}/>{isGenerating && <div className="stream-output" aria-live="polite"><span>Generating response</span><p>{streamText || " "}</p></div>}<div className="composer-bottom"><span><ShieldCheck size={13}/> Actions are validated before execution</span>{isGenerating ? <button className="stop-generating" onClick={stopGeneration}><X size={14}/><span>Stop generating</span></button> : <button disabled={!query.trim() || busy} onClick={analyze}>{busy ? <LoaderCircle size={16} className="spin"/> : <Send size={15}/>}<span>{busy ? "Working" : "Ask"}</span></button>}</div></div>
-              {error && <div className="inline-alert error"><AlertCircle size={15}/>{error}</div>}
+              <div className="assistant-composer"><textarea id="assistant-input" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); analyze(); } }} placeholder="Tell me what needs to get done..." rows={3}/>{(isGenerating || streamText) && <div className="stream-output" aria-live="polite"><div className="stream-heading"><span>{isGenerating ? <><i className="typing-dots"><b/><b/><b/></i> Generating response</> : "Generated response"}</span><button className="copy-button" onClick={() => void copyText(streamText)} disabled={!streamText}><Copy size={13}/> Copy</button></div><p>{streamText || "Preparing the response…"}</p></div>}<div className="composer-bottom"><span><ShieldCheck size={13}/> Actions are validated before execution</span>{isGenerating ? <button className="stop-generating" onClick={stopGeneration}><X size={14}/><span>Stop generating</span></button> : <button disabled={!query.trim() || busy} onClick={analyze}>{busy ? <LoaderCircle size={16} className="spin"/> : <Send size={15}/>}<span>{busy ? "Working" : "Ask"}</span></button>}</div></div>
+              {error && <div className="inline-alert error retry-banner" role="alert"><AlertCircle size={16}/><span>{error}</span>{retryKind && <button onClick={() => { if (retryKind === "warmup") void warmupModel(); else void analyze(); }}><LoaderCircle size={13}/> Retry</button>}<button className="dismiss-error" aria-label="Dismiss error" onClick={() => { setError(""); setRetryKind(null); }}><X size={14}/></button></div>}
               {proposal && <div className="proposal-card"><div className="proposal-title"><strong><CheckCircle2 size={15}/> Proposed action</strong><span className="proposal-latency">{inferenceMs === null ? "" : `${(inferenceMs / 1000).toFixed(1)}s`}</span><button onClick={() => { setProposal(null); setPending(null); setResult(null); }}><X size={15}/></button></div><div className="proposal-field"><small>Intent</small><strong>{proposal.intent.replace(/_/g, " ")}</strong></div><div className="proposal-field"><small>Tool arguments</small><div className="detail-grid">{Object.entries(proposal.arguments).map(([key, value]) => <div className="detail-item" key={key}><small>{key.replace(/_/g, " ")}</small><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div></div>{proposal.requires_clarification ? <div className="inline-alert warning">{proposal.clarification_question || "More information is required."}</div> : <div className="proposal-actions">{pending ? <><p>Review the exact action before confirming.</p><button className="button button-primary full" disabled={busy} onClick={() => runTool(pending.confirmation_token)}><Check size={15}/> Confirm and execute</button><button className="button button-secondary full" onClick={() => setPending(null)}>Cancel</button></> : result ? <div className="inline-alert success"><CheckCircle2 size={15}/> {result.status === "success" ? "Action completed successfully." : result.message || result.status}{Array.isArray(result.result) ? <div className="result-records">{result.result.slice(0, 6).map((record, index) => <div className="result-record" key={index}><small>Record {index + 1}</small>{Object.entries(record as Record<string, unknown>).map(([key, value]) => <div key={key}><span>{key.replace(/_/g, " ")}</span><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div>)}</div> : <div className="result-details">{Object.entries((result.result && typeof result.result === "object" ? result.result : result) as Record<string, unknown>).map(([key, value]) => <div key={key}><span>{key.replace(/_/g, " ")}</span><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div>}</div> : <button className="button button-primary full" disabled={busy} onClick={() => runTool()}>{proposal.requires_confirmation ? "Prepare confirmation" : "Run read-only action"} <ArrowRight size={15}/></button>}</div>}</div>}
-              <div className="assistant-footnote">ClinicOS can only perform administrative tasks. No clinical recommendations.</div>
+              <div className="assistant-history">
+                <div className="history-heading"><span><History size={13}/> Recent prompts</span><small>Saved on this device</small></div>
+                {history.length ? history.slice(0, 4).map(item => <div className="history-item" key={item.id}><button className="history-restore" onClick={() => { setQuery(item.prompt); setStreamText(item.response); setProposal(null); setError(""); }}><span>{item.prompt}</span><small>{item.status === "generating" ? "In progress" : item.status === "complete" ? "Completed" : item.status === "stopped" ? "Stopped" : "Needs retry"}</small></button><button className="copy-button history-copy" aria-label="Copy prompt" onClick={() => void copyText(item.prompt)}><Copy size={12}/></button></div>) : <p className="history-empty">Your recent prompts will appear here.</p>}
+              </div>
+              <div className="assistant-footnote">ClinicOS can only perform administrative tasks. No clinical recommendations. <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> to send · <kbd>Esc</kbd> to stop</div>
             </section>
           </div>
           <div className="lower-grid">
@@ -281,8 +335,8 @@ function App() {
   );
 }
 
-function Metric({ icon, label, value, delta, note, positive }: { icon: ReactNode; label: string; value: string; delta: string; note: string; positive?: boolean }) {
-  return <div className="metric-card"><div className="metric-top"><div className="metric-icon">{icon}</div><button className="row-more"><MoreHorizontal size={17}/></button></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-bottom"><span className={positive ? "delta-positive" : "delta-negative"}>{positive ? <ArrowUpRight size={13}/> : <ArrowDownRight size={13}/>} {delta}</span><span>{note}</span></div></div>;
+function Metric({ icon, label, value, delta, note, positive, loading }: { icon: ReactNode; label: string; value: string; delta: string; note: string; positive?: boolean; loading?: boolean }) {
+  return <div className="metric-card"><div className="metric-top"><div className="metric-icon">{icon}</div><button className="row-more"><MoreHorizontal size={17}/></button></div><div className="metric-label">{label}</div><div className="metric-value">{loading ? <span className="skeleton skeleton-value"/> : value}</div><div className="metric-bottom"><span className={positive ? "delta-positive" : "delta-negative"}>{positive ? <ArrowUpRight size={13}/> : <ArrowDownRight size={13}/>} {delta}</span><span>{note}</span></div></div>;
 }
 function ActivityItem({ icon, title, detail, time }: { icon: React.ReactNode; title: string; detail: string; time: string }) {
   return <div className="activity-row"><div className="activity-icon">{icon}</div><div className="activity-copy"><strong>{title}</strong><small>{detail}</small></div><time>{time}</time></div>;
