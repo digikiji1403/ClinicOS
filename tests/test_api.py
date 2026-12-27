@@ -226,7 +226,7 @@ def test_agent_parse_stream_emits_incremental_tokens_and_validated_proposal(monk
     monkeypatch.setattr(main, "_local_model", FakeModel())
     with TestClient(app) as client:
         response = client.post(
-            "/agent/parse/stream",
+            "/agent/parse",
             json={"message": "check clinic availability"},
         )
         assert response.status_code == 200
