@@ -73,7 +73,7 @@ class ListAppointmentsArgs(StrictModel):
     patient_name: str | None = Field(default=None, max_length=100)
     doctor_name: str | None = Field(default=None, max_length=100)
     upcoming_only: bool = False
-    limit: int = Field(default=100, ge=1, le=100)
+    limit: int | None = Field(default=None, ge=1, le=100)
 
 
 class CheckAvailabilityArgs(StrictModel):
