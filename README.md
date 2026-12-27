@@ -29,9 +29,12 @@ The fine-tuned Qwen3-1.7B LoRA adapter is stored locally at `artifacts/clinicos-
 cd "$HOME\Desktop\ClinicOS"
 .venv\Scripts\Activate.ps1
 $env:CLINICOS_ADAPTER_PATH = "artifacts/clinicos-qwen3-final/adapter"
+$env:CLINICOS_HOST = "127.0.0.1"
 $env:CLINICOS_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
-uvicorn app.main:app --reload
+python -m scripts.run_api
 ```
+
+The API launcher binds to `127.0.0.1:8000` by default and refuses non-loopback hosts. A local tunnel should forward to this loopback address; do not bind the API to `0.0.0.0` for convenience. CORS accepts exact localhost origins and explicitly configured HTTPS origins only. For a trusted tunnel-hosted frontend, add its exact origin (for example, `https://your-project.example-tunnel.com`) to `CLINICOS_CORS_ORIGINS`; wildcard entries, plain-HTTP remote origins, paths, and `null` are rejected. CORS is not authentication: the API is still unauthenticated, so do not expose its routes through a public tunnel unless the tunnel provides an authenticated access layer.
 
 The local inference path automatically uses CUDA FP16 when an NVIDIA GPU is available, PyTorch SDPA attention, and per-request KV caching. Chat templates are tokenized directly in one pass. Startup warmup exercises a short autoregressive generation so the first user request does not pay model-load or initial-generation setup costs. Structured proposals default to 128 generated tokens (`CLINICOS_MAX_NEW_TOKENS`), with a hard upper bound of 192; raise the setting only if evaluation shows valid proposals are being truncated. CPU-only systems fall back to FP32.
 
@@ -54,6 +57,8 @@ python -m scripts.benchmark_inference --runs 5
 ```
 
 The benchmark reports model load/warmup, prompt token count, a separate prompt-prefill timing, generation time, generated token count, decode tokens/second, and peak CUDA memory where available. It uses the same running API model and does not allocate a second copy. The prefill probe intentionally performs one extra forward pass for diagnosis; it is not included in timed parse requests. Compare median values across runs. The prefill-versus-request comparison is an estimate because the normal generation call combines prompt prefill and autoregressive decoding.
+
+The `GET /health` endpoint reports `api_status`, `model_loaded`, and `model_ready`. Model readiness becomes true after the startup warmup (or a successful `POST /agent/warmup` when eager loading is disabled). `GET /request-metrics?limit=100` returns recent method, route, status, request size, latency in milliseconds, and a short prompt fingerprint for agent prompt requests. The fingerprint is a one-way SHA-256 prefix; raw prompts are never written to this metrics table. Use the same prompt repeatedly and compare its fingerprint and latency rows when testing prompt changes. Metrics are stored in the same local SQLite database.
 
 API docs: http://127.0.0.1:8000/docs
 
@@ -96,7 +101,8 @@ python -m streamlit run ui/streamlit_app.py
 
 ## API surface
 
-- `GET /health`
+- `GET /health` (API liveness and model loaded/ready state)
+- `GET /request-metrics` (local request latency and prompt-fingerprint history)
 - `GET /tools`
 - `GET /appointments`
 - `GET /patients`
