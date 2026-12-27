@@ -56,9 +56,10 @@ async def lifespan(application: FastAPI):
         yield
     finally:
         try:
-            if model.is_loaded:
+            close_model = getattr(model, "close", None)
+            if model.is_loaded and callable(close_model):
                 loop = asyncio.get_running_loop()
-                await loop.run_in_executor(executor, model.close)
+                await loop.run_in_executor(executor, close_model)
         finally:
             await asyncio.to_thread(executor.shutdown, wait=True, cancel_futures=False)
             application.state.inference_executor = None
