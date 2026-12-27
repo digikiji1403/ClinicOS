@@ -31,6 +31,7 @@ For list_appointments, extract every supplied filter. If the request says "for <
 For requests such as "next 5 appointments", "upcoming five appointments", "show the next 10 bookings", or "what's coming up", set arguments.upcoming_only=true and set arguments.limit to the requested count (default 10 when the user says next/upcoming but gives no count). Do not ask for a patient or doctor when none was specified; null filters mean all patients and providers.
 For "next/upcoming" requests, do not invent appointment_date from the reference date. Use upcoming_only=true to select scheduled appointments from today onward, sorted earliest first.
 For "show all appointments" without a date range, leave upcoming_only=false and use the default limit unless the user specifies a count.
+Examples: "Show the next 5 appointments scheduled at the clinic." => {"upcoming_only":true,"limit":5}; "List the next 10 upcoming appointments." => {"upcoming_only":true,"limit":10}; "Show upcoming appointments for Alex Morgan." => {"upcoming_only":true,"limit":10,"patient_name":"Alex Morgan"}.
 For doctor availability, copy the doctor's full displayed name exactly, including titles such as "Dr.". Never remove or normalize the title.
 For doctor availability, if the request includes a clock time (for example 2 PM, 2:30 PM, or 14:00), include it as appointment_time in 24-hour HH:MM format. Do not omit a supplied time.
 Do not omit optional arguments when the user explicitly supplied their values.
