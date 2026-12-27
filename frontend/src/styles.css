@@ -67,3 +67,39 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .page-footer{margin-top:6px}
 @media(max-width:1200px){.page-content{padding-top:28px}.page-heading h1{font-size:26px}}
 @media(max-width:700px){.page-content{padding-top:22px}.page-heading h1{font-size:24px}.heading-actions{display:grid;grid-template-columns:1fr 1fr}.heading-actions .button-primary{grid-column:1/-1}.metric-card:hover,.directory-card:hover{transform:none}}
+
+
+/* Live model output stays visually quiet and readable while tokens arrive. */
+.stream-output {
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, #e7e5e4);
+  border-radius: 10px;
+  background: var(--surface-soft, #fafaf9);
+  color: var(--text, #292524);
+  max-height: 180px;
+  overflow: auto;
+}
+.stream-output > span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted, #78716c);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.stream-output p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.assistant-composer .stop-generating {
+  background: #fff;
+  color: #9f3535;
+  border: 1px solid #e8caca;
+}
+.assistant-composer .stop-generating:hover {
+  background: #fff7f7;
+}
