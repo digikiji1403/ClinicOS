@@ -178,7 +178,7 @@ function App() {
     setError(""); setRetryKind(null); setResult(null); setPending(null); setProposal(null);
     const historyId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     historyIdRef.current = historyId;
-    setHistory(items => [{ id: historyId, prompt: query.trim(), response: "", status: "generating", createdAt: Date.now() }, ...items].slice(0, 30));
+    setHistory(items => [{ id: historyId, prompt: query.trim(), response: "", status: "generating" as const, createdAt: Date.now() }, ...items].slice(0, 30));
     const startedAt = performance.now();
     try {
       const response = await fetch(`${API_URL}/agent/parse`, {
