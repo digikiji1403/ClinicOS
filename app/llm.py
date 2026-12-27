@@ -57,6 +57,17 @@ class LocalHuggingFaceModel:
         if getattr(device, "type", None) == "cuda":
             self._torch.cuda.synchronize(device)
 
+    def _encode_messages(self, messages):
+        """Render the chat template and tokenize in one pass."""
+        return self._tokenizer.apply_chat_template(
+            messages,
+            tokenize=True,
+            add_generation_prompt=True,
+            enable_thinking=False,
+            return_dict=True,
+            return_tensors="pt",
+        )
+
     def profile_prompt(self, user_message: str) -> dict:
         """Measure prompt prefill separately; this diagnostic adds one forward pass."""
         self._load()
@@ -66,10 +77,7 @@ class LocalHuggingFaceModel:
             {"role": "system", "content": build_system_message(now.isoformat(), timezone_name)},
             {"role": "user", "content": user_message},
         ]
-        prompt = self._tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
-        )
-        inputs = self._tokenizer(prompt, return_tensors="pt", add_special_tokens=False)
+        inputs = self._encode_messages(messages)
         device = self._model.get_input_embeddings().weight.device
         inputs = {key: value.to(device) for key, value in inputs.items()}
         prompt_tokens = int(inputs["input_ids"].shape[1])
@@ -172,11 +180,25 @@ class LocalHuggingFaceModel:
         """Load weights and run a tiny forward pass so the first user request is smoother."""
         self._load()
         torch = self._torch
-        inputs = self._tokenizer("ClinicOS", return_tensors="pt")
+        timezone_name = os.getenv("CLINICOS_TIMEZONE", "Asia/Kolkata")
+        now = datetime.now(ZoneInfo(timezone_name))
+        messages = [
+            {"role": "system", "content": build_system_message(now.isoformat(), timezone_name)},
+            {"role": "user", "content": "Check clinic availability."},
+        ]
+        inputs = self._encode_messages(messages)
         input_device = self._model.get_input_embeddings().weight.device
         inputs = {key: value.to(input_device) for key, value in inputs.items()}
+        # Exercise the actual autoregressive generation path before serving traffic.
         with torch.inference_mode():
-            self._model(**inputs, use_cache=True)
+            self._model.generate(
+                **inputs,
+                max_new_tokens=2,
+                do_sample=False,
+                use_cache=True,
+                pad_token_id=self._tokenizer.pad_token_id,
+                eos_token_id=self._tokenizer.eos_token_id,
+            )
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         return {
@@ -195,21 +217,12 @@ class LocalHuggingFaceModel:
             {"role": "system", "content": system_message},
             {"role": "user", "content": user_message},
         ]
-        prompt = self._tokenizer.apply_chat_template(
-            messages,
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=False,
-        )
-        inputs = self._tokenizer(
-            prompt,
-            return_tensors="pt",
-            add_special_tokens=False,
-        )
+        inputs = self._encode_messages(messages)
         input_device = self._model.get_input_embeddings().weight.device
         inputs = {key: value.to(input_device) for key, value in inputs.items()}
 
-        max_new_tokens = int(os.getenv("CLINICOS_MAX_NEW_TOKENS", "192"))
+        # Structured proposals should be concise; cap accidental oversized overrides.
+        max_new_tokens = min(192, max(32, int(os.getenv("CLINICOS_MAX_NEW_TOKENS", "128"))))
         device = self._model.get_input_embeddings().weight.device
         self._sync_device(device)
         if getattr(device, "type", None) == "cuda":
