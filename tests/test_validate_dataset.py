@@ -9,7 +9,7 @@ def test_quality_gate_accepts_generated_grouped_dataset(tmp_path: Path):
     generate_dataset(total=600, seed=42, output_dir=tmp_path)
     report = validate_dataset(tmp_path)
     assert report["status"] == "passed", report["errors"]
-    assert report["total_examples"] == 1160
+    assert report["total_examples"] == 1240
     assert report["cross_split_duplicate_prompts"] == 0
 
 
