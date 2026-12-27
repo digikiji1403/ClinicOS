@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, CalendarDays,
   Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp,
@@ -29,6 +29,9 @@ function App() {
   const [pending, setPending] = useState<Execution | null>(null);
   const [result, setResult] = useState<Execution | null>(null);
   const [busy, setBusy] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [streamText, setStreamText] = useState("");
+  const generationController = useRef<AbortController | null>(null);
   const [error, setError] = useState("");
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [modelReady, setModelReady] = useState(false);
@@ -120,20 +123,86 @@ function App() {
     finally { setWarmingModel(false); }
   }
 
+  function stopGeneration() {
+    generationController.current?.abort();
+    setIsGenerating(false);
+  }
+
   async function analyze() {
     if (!query.trim() || busy) return;
-    setBusy(true); setError(""); setResult(null); setPending(null); setProposal(null);
+    const controller = new AbortController();
+    generationController.current = controller;
+    setBusy(true); setIsGenerating(true); setStreamText("");
+    setError(""); setResult(null); setPending(null); setProposal(null);
     const startedAt = performance.now();
     try {
-      const response = await fetch(`${API_URL}/agent/parse`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
+      const response = await fetch(`${API_URL}/agent/parse/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
         body: JSON.stringify({ message: query.trim() }),
+        signal: controller.signal,
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "The request could not be analyzed.");
-      setProposal(data);
-    } catch (e) { setError(e instanceof Error ? e.message : "Unable to reach ClinicOS API."); }
-    finally { setInferenceMs(performance.now() - startedAt); setBusy(false); }
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.detail || "The request could not be analyzed.");
+      }
+      if (!response.body) throw new Error("Streaming is not supported by this browser.");
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let receivedProposal = false;
+
+      const processFrame = (frame: string) => {
+        let eventName = "message";
+        const dataLines: string[] = [];
+        for (const line of frame.split("\\n")) {
+          if (line.startsWith("event:")) eventName = line.slice(6).trim();
+          else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+        }
+        if (!dataLines.length) return;
+        const payloadText = dataLines.join("\\n");
+        if (eventName === "token") {
+          const payload = JSON.parse(payloadText) as { text: string };
+          setStreamText(previous => previous + payload.text);
+        } else if (eventName === "proposal") {
+          setProposal(JSON.parse(payloadText) as Proposal);
+          receivedProposal = true;
+        } else if (eventName === "error") {
+          const payload = JSON.parse(payloadText) as { detail?: string };
+          throw new Error(payload.detail || "The model could not complete the proposal.");
+        } else if (eventName === "stopped") {
+          setIsGenerating(false);
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\\r\\n/g, "\\n");
+        let boundary = buffer.indexOf("\\n\\n");
+        while (boundary !== -1) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          processFrame(frame);
+          boundary = buffer.indexOf("\\n\\n");
+        }
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) processFrame(buffer);
+      if (!controller.signal.aborted && !receivedProposal) {
+        throw new Error("The stream ended before ClinicOS returned a validated proposal.");
+      }
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "AbortError")) {
+        setError(e instanceof Error ? e.message : "Unable to reach ClinicOS API.");
+      }
+    } finally {
+      if (generationController.current === controller) generationController.current = null;
+      setInferenceMs(performance.now() - startedAt);
+      setIsGenerating(false);
+      setBusy(false);
+    }
   }
 
   async function runTool(confirmationToken?: string) {
@@ -182,7 +251,7 @@ function App() {
               <div className="assistant-heading"><div className="assistant-symbol"><Sparkles size={18}/></div><div><h2>ClinicOS assistant</h2><p>Operations, made conversational</p></div><span className="ai-live"><i/> AI</span></div>
               <div className="assistant-intro"><div className="assistant-orb"><Sparkles size={23}/></div><h3>How can I help today?</h3><p>Ask me to manage appointments, find patient records, or check provider availability.</p></div>
               <div className="suggestion-list"><button onClick={() => setQuery("Show me all appointments for February 12, 2027.")}> <CalendarDays size={15}/> View appointments <ArrowUpRight size={13}/></button><button onClick={() => setQuery("Check Dr. Asha Rao's availability for tomorrow.")}><Clock3 size={15}/> Check provider availability <ArrowUpRight size={13}/></button><button onClick={() => setQuery("Find the patient record for Alex Morgan.")}><UserRound size={15}/> Find a patient <ArrowUpRight size={13}/></button></div>
-              <div className="assistant-composer"><textarea id="assistant-input" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); analyze(); } }} placeholder="Tell me what needs to get done..." rows={3}/><div className="composer-bottom"><span><ShieldCheck size={13}/> Actions are validated before execution</span><button disabled={!query.trim() || busy} onClick={analyze}>{busy ? <LoaderCircle size={16} className="spin"/> : <Send size={15}/>}<span>{busy ? "Working" : "Ask"}</span></button></div></div>
+              <div className="assistant-composer"><textarea id="assistant-input" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); analyze(); } }} placeholder="Tell me what needs to get done..." rows={3}/>{isGenerating && <div className="stream-output" aria-live="polite"><span>Generating response</span><p>{streamText || " "}</p></div>}<div className="composer-bottom"><span><ShieldCheck size={13}/> Actions are validated before execution</span>{isGenerating ? <button className="stop-generating" onClick={stopGeneration}><X size={14}/><span>Stop generating</span></button> : <button disabled={!query.trim() || busy} onClick={analyze}>{busy ? <LoaderCircle size={16} className="spin"/> : <Send size={15}/>}<span>{busy ? "Working" : "Ask"}</span></button>}</div></div>
               {error && <div className="inline-alert error"><AlertCircle size={15}/>{error}</div>}
               {proposal && <div className="proposal-card"><div className="proposal-title"><strong><CheckCircle2 size={15}/> Proposed action</strong><span className="proposal-latency">{inferenceMs === null ? "" : `${(inferenceMs / 1000).toFixed(1)}s`}</span><button onClick={() => { setProposal(null); setPending(null); setResult(null); }}><X size={15}/></button></div><div className="proposal-field"><small>Intent</small><strong>{proposal.intent.replace(/_/g, " ")}</strong></div><div className="proposal-field"><small>Tool arguments</small><div className="detail-grid">{Object.entries(proposal.arguments).map(([key, value]) => <div className="detail-item" key={key}><small>{key.replace(/_/g, " ")}</small><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div></div>{proposal.requires_clarification ? <div className="inline-alert warning">{proposal.clarification_question || "More information is required."}</div> : <div className="proposal-actions">{pending ? <><p>Review the exact action before confirming.</p><button className="button button-primary full" disabled={busy} onClick={() => runTool(pending.confirmation_token)}><Check size={15}/> Confirm and execute</button><button className="button button-secondary full" onClick={() => setPending(null)}>Cancel</button></> : result ? <div className="inline-alert success"><CheckCircle2 size={15}/> {result.status === "success" ? "Action completed successfully." : result.message || result.status}{Array.isArray(result.result) ? <div className="result-records">{result.result.slice(0, 6).map((record, index) => <div className="result-record" key={index}><small>Record {index + 1}</small>{Object.entries(record as Record<string, unknown>).map(([key, value]) => <div key={key}><span>{key.replace(/_/g, " ")}</span><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div>)}</div> : <div className="result-details">{Object.entries((result.result && typeof result.result === "object" ? result.result : result) as Record<string, unknown>).map(([key, value]) => <div key={key}><span>{key.replace(/_/g, " ")}</span><strong>{value === null || value === undefined ? "—" : String(value)}</strong></div>)}</div>}</div> : <button className="button button-primary full" disabled={busy} onClick={() => runTool()}>{proposal.requires_confirmation ? "Prepare confirmation" : "Run read-only action"} <ArrowRight size={15}/></button>}</div>}</div>}
               <div className="assistant-footnote">ClinicOS can only perform administrative tasks. No clinical recommendations.</div>
