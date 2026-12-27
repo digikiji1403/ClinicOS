@@ -217,7 +217,7 @@ async def _run_inference(request: Request, function, *args):
         semaphore.release()
 
 
-@app.post("/agent/parse/stream")
+@app.post("/agent/parse")
 async def parse_agent_message_stream(request: AgentMessageRequest, http_request: Request):
     """Stream model text as SSE and emit a validated proposal as the final event."""
     from app.agent import validate_agent_proposal
@@ -331,7 +331,7 @@ async def parse_agent_message_stream(request: AgentMessageRequest, http_request:
     )
 
 
-@app.post("/agent/parse", response_model=AgentProposal)
+@app.post("/agent/parse/json", response_model=AgentProposal)
 async def parse_agent_message(request: AgentMessageRequest, http_request: Request):
     from app.agent import validate_agent_proposal
     from app.llm import ModelOutputError
