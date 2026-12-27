@@ -16,7 +16,7 @@ from app.schemas import (
     RescheduleAppointmentArgs,
 )
 
-GENERATOR_VERSION = "2.0.0"
+GENERATOR_VERSION = "2.1.0"
 TEMPLATE_PREFIXES = [
     "Please handle this clinic request: ",
     "I would like you to take care of this: ",
@@ -436,6 +436,31 @@ def build_train_augmentation():
         prompt = pattern.format(patient=patient, doctor=doctor, date=date_text)
         add("list", i, prompt, args, False)
 
+    # UPCOMING LIST: teach next/upcoming semantics and explicit result limits.
+    upcoming_patterns = [
+        ("Show me the next 5 appointments scheduled at the clinic.", 5, None),
+        ("List the next 10 upcoming appointments.", 10, None),
+        ("What are the next 3 bookings on the clinic calendar?", 3, None),
+        ("Show the upcoming 5 appointments for {patient}.", 5, "patient"),
+        ("List the next 7 appointments with {doctor}.", 7, "doctor"),
+        ("I need the next 5 appointments for {patient} with {doctor}.", 5, "both"),
+        ("Display the next 10 scheduled visits for {patient}.", 10, "patient"),
+        ("What is coming up next? Show 5 appointments.", 5, None),
+        ("Show upcoming appointments, limit the list to 8.", 8, None),
+        ("Give me the next 5 scheduled clinic visits, earliest first.", 5, None),
+    ]
+    for i in range(80):
+        pattern, count, filters = upcoming_patterns[i % len(upcoming_patterns)]
+        patient = PATIENTS[(i * 3) % len(PATIENTS)]
+        doctor = DOCTORS[(i * 5) % len(DOCTORS)]
+        prompt = pattern.format(patient=patient, doctor=doctor)
+        args = {"upcoming_only": True, "limit": count}
+        if filters in ("patient", "both"):
+            args["patient_name"] = patient
+        if filters in ("doctor", "both"):
+            args["doctor_name"] = doctor
+        add("list", 80 + i, prompt, args, False)
+
     # AVAILABILITY: time present/absent, titles retained, and reordered phrasing.
     availability_patterns = [
         "Is {doctor} available on {date} at {time}?",
@@ -557,13 +582,13 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         "generator_version": GENERATOR_VERSION,
         "seed": seed,
         "requested_examples": total,
-        "train_only_augmentation_examples": 560,
+        "train_only_augmentation_examples": 640,
         "actual_examples": len(records),
         "split_strategy": "template suffix 0-7=train, 8=validation, 9=test",
         "split_counts": dict(split_counts),
         "category_counts": dict(category_counts),
         "synthetic_data_only": True,
-        "note": "Dense candidate dataset v2.0.0. Adds 560 train-only examples across all six tools and clarification behavior; validation/test remain untouched.",
+        "note": "Dense candidate dataset v2.0.0. Adds 640 train-only examples across all tools, upcoming-list limits, and clarification behavior; validation/test remain untouched.",
     }
     manifest["file_sha256"] = {
         f"{split}.jsonl": hashlib.sha256((output_dir / f"{split}.jsonl").read_bytes()).hexdigest()
