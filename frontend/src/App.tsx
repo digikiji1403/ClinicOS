@@ -136,7 +136,7 @@ function App() {
     setError(""); setResult(null); setPending(null); setProposal(null);
     const startedAt = performance.now();
     try {
-      const response = await fetch(`${API_URL}/agent/parse/stream`, {
+      const response = await fetch(`${API_URL}/agent/parse`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
         body: JSON.stringify({ message: query.trim() }),
