@@ -138,3 +138,41 @@ The official held-out evaluation report is `runs/final/metrics.json` (generated 
 Authentication, authorization, tenant isolation, PostgreSQL/Alembic, production-grade distributed inference, rate limiting, and deployment hardening are not complete. The React dashboard reads its schedule and top-level counts from the local SQLite database. Assistant proposals and execution results are rendered as readable field summaries rather than raw JSON. The seeded dataset is synthetic and intended for local workflow testing. The API and audit feed are unauthenticated and intended for local development only. Do not expose this application publicly or connect real clinic systems.
 
 See [docs/SECURITY.md](docs/SECURITY.md) and [docs/ROADMAP.md](docs/ROADMAP.md) before running the project.
+
+
+## Publish the fine-tuned model to Hugging Face
+
+The training script saves the LoRA adapter and tokenizer under
+`artifacts/clinicos-qwen3-final/adapter`. Model artifacts are intentionally
+excluded from Git. Copy `.env.example` to `.env`, then set a Hugging Face
+write token and your private model repository ID:
+
+```env
+HF_TOKEN=your_new_hugging_face_token
+HF_REPO_ID=your-username/clinicos-qwen3
+```
+
+Install the ML dependencies and publish the adapter:
+
+```powershell
+pip install -r requirements-ml.txt
+python -m scripts.push_to_hf
+```
+
+To publish a standalone merged Transformers model instead (requires enough RAM,
+VRAM, and disk space for the full base model):
+
+```powershell
+python -m scripts.push_to_hf --merge
+```
+
+The publisher creates a private model repository, uploads only model weights,
+configuration and tokenizer assets, and generates a model card. It deliberately
+excludes checkpoints, optimizer states, logs, and Python caches.
+
+For private-repository inference, set `HF_TOKEN` and `HF_REPO_ID` in the
+local `.env`. At API startup ClinicOS downloads the private adapter snapshot
+and its base model into the gitignored `models/` directory before warmup.
+Subsequent launches reuse those local snapshots; inference uses local paths and
+does not need to fetch model files again. The first download still requires an
+internet connection. Keep `.env` private and never commit tokens.
