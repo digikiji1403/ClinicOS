@@ -195,6 +195,19 @@ def init_db():
             );
             CREATE INDEX IF NOT EXISTS idx_audit_created
                 ON audit_events(created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS request_metrics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                method TEXT NOT NULL,
+                path TEXT NOT NULL,
+                status_code INTEGER NOT NULL,
+                latency_ms REAL NOT NULL,
+                request_size_bytes INTEGER NOT NULL DEFAULT 0,
+                prompt_fingerprint TEXT,
+                created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_request_metrics_created
+                ON request_metrics(created_at DESC);
             """
         )
 
