@@ -33,11 +33,52 @@ from app.tools import ToolError
 from app.request_metrics import RequestMetricsMiddleware
 
 
+def _prepare_huggingface_model_cache() -> None:
+    """Download the private ClinicOS artifact and its base model before warmup."""
+    repo_id = os.getenv("HF_REPO_ID", "").strip()
+    if not repo_id:
+        return
+
+    from pathlib import Path
+    from huggingface_hub import snapshot_download
+
+    token = os.getenv("HF_TOKEN") or None
+    safe_repo_name = repo_id.replace("/", "--")
+    model_root = Path(os.getenv("CLINICOS_MODEL_CACHE_DIR", "models")).resolve()
+    repo_dir = model_root / safe_repo_name
+    repo_dir.mkdir(parents=True, exist_ok=True)
+
+    if not (repo_dir / "config.json").exists() and not (repo_dir / "adapter_config.json").exists():
+        snapshot_download(repo_id=repo_id, repo_type="model", local_dir=str(repo_dir), token=token)
+
+    adapter_config_path = repo_dir / "adapter_config.json"
+    if adapter_config_path.exists():
+        adapter_config = json.loads(adapter_config_path.read_text(encoding="utf-8"))
+        base_model_id = adapter_config.get("base_model_name_or_path") or os.getenv(
+            "CLINICOS_MODEL_ID", "Qwen/Qwen3-1.7B"
+        )
+        base_dir = model_root / "base-model"
+        if not (base_dir / "config.json").exists():
+            snapshot_download(repo_id=base_model_id, repo_type="model", local_dir=str(base_dir), token=token)
+        os.environ["CLINICOS_MODEL_ID"] = str(base_dir)
+        os.environ["CLINICOS_ADAPTER_PATH"] = str(repo_dir)
+    elif (repo_dir / "config.json").exists():
+        os.environ["CLINICOS_MODEL_ID"] = str(repo_dir)
+        os.environ.pop("CLINICOS_ADAPTER_PATH", None)
+    else:
+        raise RuntimeError(
+            f"Hugging Face repository {repo_id!r} has neither config.json nor adapter_config.json."
+        )
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     """Initialize shared resources once and release them after requests drain."""
     init_db()
     from app.llm import LocalHuggingFaceModel
+
+    # Resolve the private model snapshot before constructing/warming the model.
+    await asyncio.to_thread(_prepare_huggingface_model_cache)
 
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clinicos-inference")
     application.state.inference_executor = executor
