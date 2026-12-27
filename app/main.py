@@ -35,6 +35,8 @@ from app.request_metrics import RequestMetricsMiddleware
 
 def _prepare_huggingface_model_cache() -> None:
     """Download the private ClinicOS artifact and its base model before warmup."""
+    from dotenv import load_dotenv
+    load_dotenv()
     repo_id = os.getenv("HF_REPO_ID", "").strip()
     if not repo_id:
         return
