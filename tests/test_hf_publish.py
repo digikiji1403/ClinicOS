@@ -7,6 +7,8 @@ def test_model_upload_filter_keeps_weights_and_tokenizer_only():
     assert is_publishable_file(Path("adapter_model.safetensors"))
     assert is_publishable_file(Path("tokenizer.json"))
     assert is_publishable_file(Path("tokenizer_config.json"))
+    assert is_publishable_file(Path("model.gguf"))
+    assert is_publishable_file(Path("model.onnx"))
     assert not is_publishable_file(Path("checkpoint-100/adapter_model.safetensors"))
     assert not is_publishable_file(Path("optimizer.pt"))
     assert not is_publishable_file(Path("trainer_state.json"))
