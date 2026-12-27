@@ -248,6 +248,9 @@ async def parse_agent_message_stream(request: AgentMessageRequest, http_request:
             http_request.app.state.inference_executor,
             partial(model.run_stream, streamer, generation_kwargs, stop_event),
         )
+    except RuntimeError as exc:
+        semaphore.release()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception:
         semaphore.release()
         raise
