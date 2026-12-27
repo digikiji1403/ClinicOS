@@ -67,6 +67,43 @@ def test_create_then_list_appointment():
         assert listed.json()["result"][0]["id"] == appointment_id
 
 
+def test_upcoming_appointment_list_filters_past_status_and_applies_limit():
+    from app.database import get_connection
+
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    day_after = (date.today() + timedelta(days=2)).isoformat()
+    with get_connection() as conn:
+        conn.executemany(
+            """INSERT INTO appointments
+               (patient_id, doctor_id, appointment_date, appointment_time, status)
+               VALUES (1, 1, ?, ?, ?)""",
+            [
+                (yesterday, "09:00", "scheduled"),
+                (tomorrow, "10:00", "scheduled"),
+                (tomorrow, "11:00", "cancelled"),
+                (day_after, "09:00", "scheduled"),
+            ],
+        )
+
+    with TestClient(app) as client:
+        limited = client.post("/tools/execute", json={
+            "tool": "list_appointments",
+            "arguments": {"upcoming_only": True, "limit": 1},
+        })
+        assert limited.status_code == 200
+        assert limited.json()["status"] == "success"
+        assert len(limited.json()["result"]) == 1
+        assert limited.json()["result"][0]["date"] == tomorrow
+        assert limited.json()["result"][0]["status"] == "scheduled"
+
+        default_limit = client.post("/tools/execute", json={
+            "tool": "list_appointments",
+            "arguments": {"upcoming_only": True},
+        })
+        assert [row["date"] for row in default_limit.json()["result"]] == [tomorrow, day_after]
+
+
 def test_find_patient():
     with TestClient(app) as client:
         response = client.post("/tools/execute", json={
