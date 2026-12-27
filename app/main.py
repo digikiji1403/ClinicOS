@@ -221,7 +221,6 @@ async def _run_inference(request: Request, function, *args):
 async def parse_agent_message_stream(request: AgentMessageRequest, http_request: Request):
     """Stream model text as SSE and emit a validated proposal as the final event."""
     from app.agent import validate_agent_proposal
-    from app.llm import ModelOutputError
 
     semaphore = http_request.app.state.inference_semaphore
     try:
@@ -300,7 +299,7 @@ async def parse_agent_message_stream(request: AgentMessageRequest, http_request:
         except asyncio.CancelledError:
             stop_event.set()
             raise
-        except (ModelOutputError, RuntimeError, Exception) as exc:
+        except Exception as exc:
             record_audit_event(
                 "proposal_created", None, "error",
                 {"error_type": type(exc).__name__},
