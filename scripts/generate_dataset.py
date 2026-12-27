@@ -16,7 +16,7 @@ from app.schemas import (
     RescheduleAppointmentArgs,
 )
 
-GENERATOR_VERSION = "2.1.0"
+GENERATOR_VERSION = "2.2.0"
 TEMPLATE_PREFIXES = [
     "Please handle this clinic request: ",
     "I would like you to take care of this: ",
@@ -209,6 +209,34 @@ def make_templates():
                 "reason": "Required information is missing.",
             }),
         ))
+    # Dedicated held-out coverage for upcoming clinic-wide lists. These examples
+    # ensure the model is evaluated on next/upcoming semantics, not only trained on
+    # train-only augmentation.
+    upcoming_templates = [
+        ("Show me the next 5 appointments scheduled at the clinic.", 5, None),
+        ("List the next 10 upcoming appointments.", 10, None),
+        ("What are the next 3 bookings on the clinic calendar?", 3, None),
+        ("Show the upcoming 5 appointments for {patient}.", 5, "patient"),
+        ("List the next 7 appointments with {doctor}.", 7, "doctor"),
+        ("I need the next 5 appointments for {patient} with {doctor}.", 5, "both"),
+        ("Display the next 10 scheduled visits for {patient}.", 10, "patient"),
+        ("What is coming up next? Show 5 appointments.", 5, None),
+        ("Show upcoming appointments, limit the list to 8.", 8, None),
+        ("Give me the next 5 scheduled clinic visits, earliest first.", 5, None),
+    ]
+    for index, (pattern, count, filters) in enumerate(upcoming_templates):
+        def render_upcoming(r, i=index, p=pattern, n=count, f=filters):
+            patient = PATIENTS[(r + i) % len(PATIENTS)]
+            doctor = DOCTORS[(r + i) % len(DOCTORS)]
+            prompt = p.format(patient=patient, doctor=doctor)
+            arguments = {"upcoming_only": True, "limit": n}
+            if f in ("patient", "both"):
+                arguments["patient_name"] = patient
+            if f in ("doctor", "both"):
+                arguments["doctor_name"] = doctor
+            return prompt, arguments
+        templates.append(("list", f"list_upcoming_{index}", render_upcoming))
+
     return templates
 
 
@@ -560,7 +588,7 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         record = build_record(index, template, seed + (index // len(templates)))
         records.append(record)
 
-    # Targeted additions stay in train; held-out splits remain unchanged.
+    # Broad augmentation stays in train; dedicated upcoming-list templates also populate validation/test.
     records.extend(build_train_augmentation())
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -578,17 +606,18 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
                     handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     manifest = {
-        "dataset_version": "2.0.0",
+        "dataset_version": "2.1.0",
         "generator_version": GENERATOR_VERSION,
         "seed": seed,
         "requested_examples": total,
         "train_only_augmentation_examples": 640,
+        "held_out_upcoming_list_templates": 10,
         "actual_examples": len(records),
         "split_strategy": "template suffix 0-7=train, 8=validation, 9=test",
         "split_counts": dict(split_counts),
         "category_counts": dict(category_counts),
         "synthetic_data_only": True,
-        "note": "Dense candidate dataset v2.0.0. Adds 640 train-only examples across all tools, upcoming-list limits, and clarification behavior; validation/test remain untouched.",
+        "note": "Dataset v2.1.0. Adds 640 train-only examples plus dedicated validation/test templates for upcoming appointment-list semantics.",
     }
     manifest["file_sha256"] = {
         f"{split}.jsonl": hashlib.sha256((output_dir / f"{split}.jsonl").read_bytes()).hexdigest()
