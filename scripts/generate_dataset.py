@@ -245,11 +245,12 @@ def build_record(index: int, template, variation_seed: int):
     user_text, values = render(index + variation_seed)
     template_index = int(group.rsplit("_", 1)[-1])
     variation_index = variation_seed % len(VARIATION_PREFIXES)
-    user_text = (
-        TEMPLATE_PREFIXES[template_index]
-        + VARIATION_PREFIXES[variation_index]
-        + user_text
-    )
+    if not group.startswith("list_upcoming_"):
+        user_text = (
+            TEMPLATE_PREFIXES[template_index]
+            + VARIATION_PREFIXES[variation_index]
+            + user_text
+        )
     if category == "clarification":
         target = values
     else:
