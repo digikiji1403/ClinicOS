@@ -21,7 +21,7 @@ def test_agent_parse_uses_model_and_returns_validated_proposal(monkeypatch):
     monkeypatch.setattr(app.llm, "LocalHuggingFaceModel", lambda: FakeLocalModel())
     monkeypatch.setattr(main_module, "_local_model", None)
     with TestClient(main_module.app) as client:
-        response = client.post("/agent/parse", json={"message": "Find Alex"})
+        response = client.post("/agent/parse/json", json={"message": "Find Alex"})
     assert response.status_code == 200
     payload = response.json()
     assert payload["tool"] == "find_patient"

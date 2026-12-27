@@ -91,7 +91,7 @@ if submitted:
     else:
         try:
             response = requests.post(
-                f"{api_url}/agent/parse",
+                f"{api_url}/agent/parse/json",
                 json={"message": user_message.strip()},
                 timeout=180,
             )

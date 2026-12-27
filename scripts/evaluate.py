@@ -155,15 +155,21 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("runs/baseline/metrics.json"))
     parser.add_argument("--model", default=None)
     parser.add_argument("--adapter", default=None)
+    parser.add_argument(
+        "--base-only", action="store_true",
+        help="Evaluate the base model without loading any LoRA adapter, even if .env configures one.",
+    )
     args = parser.parse_args()
 
     records = load_records(args.data)
     if not records:
         raise SystemExit(f"No evaluation records found in {args.data}")
     model = LocalHuggingFaceModel(args.model, adapter_path=args.adapter)
+    if args.base_only:
+        model.adapter_path = None
     results = evaluate(model, records)
     results["model_id"] = model.model_id
-    results["adapter_path"] = args.adapter
+    results["adapter_path"] = None if args.base_only else (args.adapter or model.adapter_path)
     results["dataset_file"] = str(args.data)
     results["evaluated_at"] = datetime.now(timezone.utc).isoformat()
     results["environment"] = {

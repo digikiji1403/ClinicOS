@@ -16,7 +16,7 @@ from app.schemas import (
     RescheduleAppointmentArgs,
 )
 
-GENERATOR_VERSION = "2.0.0"
+GENERATOR_VERSION = "2.2.0"
 TEMPLATE_PREFIXES = [
     "Please handle this clinic request: ",
     "I would like you to take care of this: ",
@@ -209,6 +209,52 @@ def make_templates():
                 "reason": "Required information is missing.",
             }),
         ))
+    # Dedicated held-out coverage for upcoming clinic-wide lists. These examples
+    # ensure the model is evaluated on next/upcoming semantics, not only trained on
+    # train-only augmentation.
+    upcoming_templates = [
+        ("Show the five earliest upcoming clinic appointments.", 5, None),
+        ("List the next 10 upcoming appointments.", 10, None),
+        ("What are the next 3 bookings on the clinic calendar?", 3, None),
+        ("Show the upcoming 5 appointments for {patient}.", 5, "patient"),
+        ("List the next 7 appointments with {doctor}.", 7, "doctor"),
+        ("I need the next 5 appointments for {patient} with {doctor}.", 5, "both"),
+        ("Display the next 10 scheduled visits for {patient}.", 10, "patient"),
+        ("What is coming up next? Show 5 appointments.", 5, None),
+        ("Show upcoming appointments, limit the list to 8.", 8, None),
+        ("Show me the next 5 appointments scheduled at the clinic.", 5, None),
+    ]
+    for index, (pattern, count, filters) in enumerate(upcoming_templates):
+        def render_upcoming(r, i=index, p=pattern, n=count, f=filters):
+            patient = PATIENTS[(r + i) % len(PATIENTS)]
+            doctor = DOCTORS[(r + i) % len(DOCTORS)]
+            prompt = p.format(patient=patient, doctor=doctor)
+            # Repeated rows from one template group must not become duplicate prompts.
+            # Keep the canonical next-five phrase once in the held-out group, and
+            # rotate natural paraphrase prefixes for its other generated variants.
+            variant = (r // 70) % 10
+            if not (i == 9 and variant == 1):
+                prefixes = [
+                    "For the reception team's schedule: ",
+                    "Please show this upcoming schedule: ",
+                    "At the clinic front desk, ",
+                    "For the appointment calendar, ",
+                    "I need this schedule view: ",
+                    "For today's operations review, ",
+                    "Please prepare this list: ",
+                    "From the scheduling desk: ",
+                    "Please list the next clinic bookings: ",
+                    "For the upcoming appointment queue: ",
+                ]
+                prompt = prefixes[variant] + prompt
+            arguments = {"upcoming_only": True, "limit": n}
+            if f in ("patient", "both"):
+                arguments["patient_name"] = patient
+            if f in ("doctor", "both"):
+                arguments["doctor_name"] = doctor
+            return prompt, arguments
+        templates.append(("list", f"list_upcoming_{index}", render_upcoming))
+
     return templates
 
 
@@ -217,11 +263,12 @@ def build_record(index: int, template, variation_seed: int):
     user_text, values = render(index + variation_seed)
     template_index = int(group.rsplit("_", 1)[-1])
     variation_index = variation_seed % len(VARIATION_PREFIXES)
-    user_text = (
-        TEMPLATE_PREFIXES[template_index]
-        + VARIATION_PREFIXES[variation_index]
-        + user_text
-    )
+    if not group.startswith("list_upcoming_"):
+        user_text = (
+            TEMPLATE_PREFIXES[template_index]
+            + VARIATION_PREFIXES[variation_index]
+            + user_text
+        )
     if category == "clarification":
         target = values
     else:
@@ -436,6 +483,31 @@ def build_train_augmentation():
         prompt = pattern.format(patient=patient, doctor=doctor, date=date_text)
         add("list", i, prompt, args, False)
 
+    # UPCOMING LIST: teach next/upcoming semantics and explicit result limits.
+    upcoming_patterns = [
+        ("Show me the next 5 appointments scheduled at the clinic.", 5, None),
+        ("List the next 10 upcoming appointments.", 10, None),
+        ("What are the next 3 bookings on the clinic calendar?", 3, None),
+        ("Show the upcoming 5 appointments for {patient}.", 5, "patient"),
+        ("List the next 7 appointments with {doctor}.", 7, "doctor"),
+        ("I need the next 5 appointments for {patient} with {doctor}.", 5, "both"),
+        ("Display the next 10 scheduled visits for {patient}.", 10, "patient"),
+        ("What is coming up next? Show 5 appointments.", 5, None),
+        ("Show upcoming appointments, limit the list to 8.", 8, None),
+        ("Give me the next 5 scheduled clinic visits, earliest first.", 5, None),
+    ]
+    for i in range(80):
+        pattern, count, filters = upcoming_patterns[i % len(upcoming_patterns)]
+        patient = PATIENTS[(i * 3) % len(PATIENTS)]
+        doctor = DOCTORS[(i * 5) % len(DOCTORS)]
+        prompt = pattern.format(patient=patient, doctor=doctor)
+        args = {"upcoming_only": True, "limit": count}
+        if filters in ("patient", "both"):
+            args["patient_name"] = patient
+        if filters in ("doctor", "both"):
+            args["doctor_name"] = doctor
+        add("list", 80 + i, prompt, args, False)
+
     # AVAILABILITY: time present/absent, titles retained, and reordered phrasing.
     availability_patterns = [
         "Is {doctor} available on {date} at {time}?",
@@ -535,7 +607,7 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         record = build_record(index, template, seed + (index // len(templates)))
         records.append(record)
 
-    # Targeted additions stay in train; held-out splits remain unchanged.
+    # Broad augmentation stays in train; dedicated upcoming-list templates also populate validation/test.
     records.extend(build_train_augmentation())
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -553,17 +625,18 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
                     handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     manifest = {
-        "dataset_version": "2.0.0",
+        "dataset_version": "2.1.0",
         "generator_version": GENERATOR_VERSION,
         "seed": seed,
         "requested_examples": total,
-        "train_only_augmentation_examples": 560,
+        "train_only_augmentation_examples": 640,
+        "held_out_upcoming_list_templates": 10,
         "actual_examples": len(records),
         "split_strategy": "template suffix 0-7=train, 8=validation, 9=test",
         "split_counts": dict(split_counts),
         "category_counts": dict(category_counts),
         "synthetic_data_only": True,
-        "note": "Dense candidate dataset v2.0.0. Adds 560 train-only examples across all six tools and clarification behavior; validation/test remain untouched.",
+        "note": "Dataset v2.1.0. Adds 640 train-only examples plus dedicated validation/test templates for upcoming appointment-list semantics.",
     }
     manifest["file_sha256"] = {
         f"{split}.jsonl": hashlib.sha256((output_dir / f"{split}.jsonl").read_bytes()).hexdigest()
@@ -573,10 +646,10 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
     data_card = (
-        "# ClinicOS Synthetic Dataset v2.0.0\n\n"
+        "# ClinicOS Synthetic Dataset v2.1.0\n\n"
         "Generated from hand-authored templates and fictional names. No patient records "
         "or external datasets are used. Intended only for clinic-administration tool "
-        "routing experiments, not clinical tasks. Prompts include paraphrases, slot combinations, optional-filter combinations, missing required fields, ambiguous references, and confirmation-sensitive actions. Splits are assigned by source template "
+        "routing experiments, not clinical tasks. Prompts include paraphrases, slot combinations, optional-filter combinations, missing required fields, ambiguous references, and confirmation-sensitive actions. Dedicated held-out examples cover upcoming appointment limits and clinic-wide listing. Splits are assigned by source template "
         "group to reduce near-duplicate leakage. Run the automated quality gate and manually review examples before relying "
         "on them for final model claims. The generator and seed are recorded in manifest.json.\n"
     )

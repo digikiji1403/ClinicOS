@@ -1,4 +1,4 @@
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from app.database import get_connection
 from app.schemas import (
@@ -129,7 +129,17 @@ def list_appointments(args: ListAppointmentsArgs):
     if args.doctor_name:
         query += " AND d.name = ? COLLATE NOCASE"
         params.append(args.doctor_name.strip())
-    query += " ORDER BY a.appointment_date, a.appointment_time, a.id"
+    if args.upcoming_only:
+        today = date.today().isoformat()
+        current_time = datetime.now().strftime("%H:%M")
+        query += """ AND a.status = 'scheduled'
+                     AND (a.appointment_date > ?
+                          OR (a.appointment_date = ? AND a.appointment_time >= ?))"""
+        params.extend([today, today, current_time])
+    query += " ORDER BY a.appointment_date, a.appointment_time, a.id LIMIT ?"
+    # Upcoming requests default to a concise top-10; unrestricted history lists
+    # retain the larger safety cap. An explicit user limit always wins.
+    params.append(args.limit if args.limit is not None else (10 if args.upcoming_only else 100))
     with get_connection() as conn:
         rows = conn.execute(query, params).fetchall()
         return [dict(row) for row in rows]
