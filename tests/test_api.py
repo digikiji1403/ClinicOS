@@ -2,7 +2,7 @@ from datetime import date, timedelta
 import os
 
 # Unit tests must not download or initialize the real local LLM at app startup.
-os.environ.setdefault("CLINICOS_EAGER_LOAD_MODEL", "0")
+os.environ["CLINICOS_EAGER_LOAD_MODEL"] = "0"
 
 from fastapi.testclient import TestClient
 
@@ -204,7 +204,13 @@ def test_agent_profile_uses_model_profile_method(monkeypatch):
         is_loaded = True
 
         def profile_prompt(self, message):
-            return {"prompt_tokens": 123, "prefill_ms": 4.5, "message": message}
+            from threading import current_thread
+            return {
+                "prompt_tokens": 123,
+                "prefill_ms": 4.5,
+                "message": message,
+                "worker": current_thread().name,
+            }
 
     monkeypatch.setattr(main, "_local_model", FakeModel())
     with TestClient(app) as client:
@@ -212,3 +218,4 @@ def test_agent_profile_uses_model_profile_method(monkeypatch):
         assert response.status_code == 200
         assert response.json()["prompt_tokens"] == 123
         assert response.json()["message"] == "check availability"
+        assert response.json()["worker"].startswith("clinicos-inference")
