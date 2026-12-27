@@ -39,3 +39,9 @@ data/*.sqlite3
 *.db
 *.sqlite
 *.sqlite3
+
+# Local Hugging Face model snapshots and training artifacts
+models/
+artifacts/
+.cache/huggingface/
+*.onnx
