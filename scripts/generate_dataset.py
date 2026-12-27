@@ -232,7 +232,7 @@ def make_templates():
             # Repeated rows from one template group must not become duplicate prompts.
             # Keep the canonical next-five phrase once in the held-out group, and
             # rotate natural paraphrase prefixes for its other generated variants.
-            variant = (r // 70) % 8
+            variant = (r // 70) % 10
             if not (i == 9 and variant == 1):
                 prefixes = [
                     "For the reception team's schedule: ",
@@ -243,6 +243,8 @@ def make_templates():
                     "For today's operations review, ",
                     "Please prepare this list: ",
                     "From the scheduling desk: ",
+                    "Please list the next clinic bookings: ",
+                    "For the upcoming appointment queue: ",
                 ]
                 prompt = prefixes[variant] + prompt
             arguments = {"upcoming_only": True, "limit": n}
