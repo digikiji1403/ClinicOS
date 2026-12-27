@@ -213,7 +213,7 @@ def make_templates():
     # ensure the model is evaluated on next/upcoming semantics, not only trained on
     # train-only augmentation.
     upcoming_templates = [
-        ("Show me the next 5 appointments scheduled at the clinic.", 5, None),
+        ("Show the five earliest upcoming clinic appointments.", 5, None),
         ("List the next 10 upcoming appointments.", 10, None),
         ("What are the next 3 bookings on the clinic calendar?", 3, None),
         ("Show the upcoming 5 appointments for {patient}.", 5, "patient"),
@@ -222,7 +222,7 @@ def make_templates():
         ("Display the next 10 scheduled visits for {patient}.", 10, "patient"),
         ("What is coming up next? Show 5 appointments.", 5, None),
         ("Show upcoming appointments, limit the list to 8.", 8, None),
-        ("Give me the next 5 scheduled clinic visits, earliest first.", 5, None),
+        ("Show me the next 5 appointments scheduled at the clinic.", 5, None),
     ]
     for index, (pattern, count, filters) in enumerate(upcoming_templates):
         def render_upcoming(r, i=index, p=pattern, n=count, f=filters):
