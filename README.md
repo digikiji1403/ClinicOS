@@ -43,7 +43,7 @@ After startup, the optional warmup endpoint reuses the already-loaded model and 
 Invoke-RestMethod -Method Post http://127.0.0.1:8000/agent/warmup
 ```
 
-The first warmup includes model loading; later requests reuse the same in-memory model. The dashboard also has a **Warm up AI** control and displays inference time for each proposal. This reduces avoidable overhead, but generation speed still depends on your GPU, prompt length, and generated token count.
+The first warmup includes model loading; later requests reuse the same in-memory model. The dashboard also has a **Warm up AI** control and displays inference time for each proposal. The assistant streams generated text over `text/event-stream`; the final `proposal` event is emitted only after the complete output passes backend validation. The **Stop generating** control aborts the browser request, signals the generation stopping criteria, and releases the inference slot only after the worker exits. This reduces avoidable overhead, but generation speed still depends on your GPU, prompt length, and generated token count.
 
 To measure actual latency on your own PC after warmup, open another PowerShell window:
 
@@ -104,7 +104,8 @@ python -m streamlit run ui/streamlit_app.py
 - `GET /dashboard/summary`
 - `GET /audit-events`
 - `POST /agent/warmup` (load and warm the local model before a demo)
-- `POST /agent/parse`
+- `POST /agent/parse/stream` (SSE token stream; the dashboard uses this endpoint and can cancel generation)
+- `POST /agent/parse` (non-streaming JSON compatibility endpoint)
 - `POST /agent/proposals/validate`
 - `POST /tools/execute`
 
