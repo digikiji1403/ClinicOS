@@ -16,7 +16,7 @@ _ALLOWED_EXACT = {
     "added_tokens.json", "chat_template.jinja", "vocab.json", "vocab.txt",
     "merges.txt",
 }
-_ALLOWED_SUFFIXES = (".safetensors", ".model")
+_ALLOWED_SUFFIXES = (".safetensors", ".model", ".gguf", ".onnx")
 _IGNORED_PARTS = {
     "__pycache__", "checkpoints", "checkpoint", "optimizer", "optim",
     "logs", "runs", "wandb", "tensorboard",
