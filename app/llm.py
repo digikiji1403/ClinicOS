@@ -154,6 +154,20 @@ class LocalHuggingFaceModel:
         self._tokenizer = tokenizer
         self._model = model
 
+    def close(self) -> None:
+        """Release model references and cached CUDA allocations on shutdown."""
+        import gc
+
+        with self._load_lock:
+            torch = self._torch
+            self._model = None
+            self._tokenizer = None
+            self._torch = None
+            self._last_inference_stats = None
+            gc.collect()
+            if torch is not None and torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
     def warmup(self) -> dict:
         """Load weights and run a tiny forward pass so the first user request is smoother."""
         self._load()
