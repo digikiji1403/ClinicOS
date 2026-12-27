@@ -156,12 +156,12 @@ function App() {
       const processFrame = (frame: string) => {
         let eventName = "message";
         const dataLines: string[] = [];
-        for (const line of frame.split("\\n")) {
+        for (const line of frame.split("\n")) {
           if (line.startsWith("event:")) eventName = line.slice(6).trim();
           else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
         }
         if (!dataLines.length) return;
-        const payloadText = dataLines.join("\\n");
+        const payloadText = dataLines.join("\n");
         if (eventName === "token") {
           const payload = JSON.parse(payloadText) as { text: string };
           setStreamText(previous => previous + payload.text);
@@ -179,13 +179,13 @@ function App() {
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
-        buffer += decoder.decode(value, { stream: true }).replace(/\\r\\n/g, "\\n");
-        let boundary = buffer.indexOf("\\n\\n");
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        let boundary = buffer.indexOf("\n\n");
         while (boundary !== -1) {
           const frame = buffer.slice(0, boundary);
           buffer = buffer.slice(boundary + 2);
           processFrame(frame);
-          boundary = buffer.indexOf("\\n\\n");
+          boundary = buffer.indexOf("\n\n");
         }
       }
       buffer += decoder.decode();
