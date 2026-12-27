@@ -47,6 +47,7 @@ async def lifespan(application: FastAPI):
     application.state.inference_timeout = max(
         1.0, float(os.getenv("CLINICOS_INFERENCE_QUEUE_TIMEOUT", "30"))
     )
+    application.state.model_ready = False
 
     global _local_model
     if _local_model is None:
@@ -58,6 +59,7 @@ async def lifespan(application: FastAPI):
         if eager_load not in {"0", "false", "no"}:
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(executor, model.warmup)
+            application.state.model_ready = bool(model.is_loaded)
         yield
     finally:
         try:
@@ -430,7 +432,9 @@ def get_agent_diagnostics():
 async def warmup_agent(http_request: Request):
     """Warm the initialized model without blocking the event loop."""
     try:
-        return await _run_inference(http_request, get_local_model().warmup)
+        result = await _run_inference(http_request, get_local_model().warmup)
+        http_request.app.state.model_ready = bool(get_local_model().is_loaded)
+        return result
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
