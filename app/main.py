@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
 import asyncio
+import json
+from queue import Empty
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 import os
@@ -213,6 +215,118 @@ async def _run_inference(request: Request, function, *args):
                 raise
     finally:
         semaphore.release()
+
+
+@app.post("/agent/parse/stream")
+async def parse_agent_message_stream(request: AgentMessageRequest, http_request: Request):
+    """Stream model text as SSE and emit a validated proposal as the final event."""
+    from app.agent import validate_agent_proposal
+    from app.llm import ModelOutputError
+
+    semaphore = http_request.app.state.inference_semaphore
+    try:
+        await asyncio.wait_for(
+            semaphore.acquire(),
+            timeout=http_request.app.state.inference_timeout,
+        )
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="The local model is busy. Please retry shortly.",
+            headers={"Retry-After": "2"},
+        ) from exc
+
+    loop = asyncio.get_running_loop()
+    worker_future = None
+    stop_event = None
+    try:
+        model = get_local_model()
+        streamer, generation_kwargs, stop_event = await loop.run_in_executor(
+            http_request.app.state.inference_executor,
+            partial(model.prepare_stream, request.message),
+        )
+        worker_future = loop.run_in_executor(
+            http_request.app.state.inference_executor,
+            partial(model.run_stream, streamer, generation_kwargs, stop_event),
+        )
+    except Exception:
+        semaphore.release()
+        raise
+
+    async def event_stream():
+        generated_text = ""
+        worker_finished = False
+
+        def next_stream_chunk():
+            try:
+                return True, next(streamer)
+            except StopIteration:
+                return False, None
+
+        try:
+            while True:
+                if await http_request.is_disconnected():
+                    stop_event.set()
+                    break
+                try:
+                    has_chunk, chunk = await asyncio.to_thread(next_stream_chunk)
+                except Empty:
+                    if worker_future.done():
+                        # Surface generation exceptions before trying to read again.
+                        await asyncio.shield(worker_future)
+                    continue
+                if not has_chunk:
+                    break
+                if chunk:
+                    generated_text += chunk
+                    yield (
+                        "event: token\\n"
+                        f"data: {json.dumps({'text': chunk}, ensure_ascii=False)}\\n\\n"
+                    )
+
+            stats = await asyncio.shield(worker_future)
+            worker_finished = True
+            if not stop_event.is_set():
+                proposal = validate_agent_proposal(model.validate_stream_output(generated_text))
+                record_audit_event(
+                    "proposal_created", proposal.tool, "success",
+                    {"intent": proposal.intent, "requires_confirmation": proposal.requires_confirmation},
+                )
+                yield f"event: proposal\\ndata: {proposal.model_dump_json()}\\n\\n"
+            else:
+                yield "event: stopped\\ndata: {}\\n\\n"
+            yield f"event: stats\\ndata: {json.dumps(stats)}\\n\\n"
+            yield "event: done\\ndata: {}\\n\\n"
+        except asyncio.CancelledError:
+            stop_event.set()
+            raise
+        except (ModelOutputError, RuntimeError, Exception) as exc:
+            record_audit_event(
+                "proposal_created", None, "error",
+                {"error_type": type(exc).__name__},
+            )
+            yield f"event: error\\ndata: {json.dumps({'detail': str(exc)})}\\n\\n"
+        finally:
+            if not worker_finished:
+                stop_event.set()
+            # A cancelled request must not release the GPU slot while generate() is
+            # still executing in the worker thread.
+            try:
+                await asyncio.shield(worker_future)
+            except Exception:
+                pass
+            semaphore.release()
+
+    from fastapi.responses import StreamingResponse
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.post("/agent/parse", response_model=AgentProposal)
