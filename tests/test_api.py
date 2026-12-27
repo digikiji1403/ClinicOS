@@ -270,3 +270,66 @@ def test_agent_profile_uses_model_profile_method(monkeypatch):
         assert response.json()["prompt_tokens"] == 123
         assert response.json()["message"] == "check availability"
         assert response.json()["worker"].startswith("clinicos-inference")
+
+
+
+def test_agent_message_rejects_oversized_and_unknown_fields():
+    with TestClient(app) as client:
+        too_long = client.post("/agent/parse", json={"message": "x" * 4001})
+        assert too_long.status_code == 422
+        extra = client.post("/agent/parse", json={
+            "message": "check availability",
+            "unexpected": "not allowed",
+        })
+        assert extra.status_code == 422
+
+
+def test_tool_request_rejects_oversized_nested_arguments():
+    with TestClient(app) as client:
+        response = client.post("/tools/execute", json={
+            "tool": "find_patient",
+            "arguments": {"name": "x" * 1001},
+        })
+        assert response.status_code == 422
+
+
+def test_cors_accepts_loopback_and_explicit_https_origins_only():
+    from app.main import _validated_cors_origins
+
+    assert _validated_cors_origins(
+        "http://localhost:5173,https://clinic-demo.example.com"
+    ) == ["http://localhost:5173", "https://clinic-demo.example.com"]
+
+    import pytest
+    with pytest.raises(RuntimeError):
+        _validated_cors_origins("*")
+    with pytest.raises(RuntimeError):
+        _validated_cors_origins("http://clinic-demo.example.com")
+    with pytest.raises(RuntimeError):
+        _validated_cors_origins("https://clinic-demo.example.com/untrusted-path")
+
+
+def test_health_distinguishes_api_from_model_readiness(monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "_local_model", None)
+    with TestClient(app) as client:
+        payload = client.get("/health").json()
+        assert payload["api_status"] == "ok"
+        assert payload["status"] == "not_ready"
+        assert payload["model_loaded"] is False
+        assert payload["model_ready"] is False
+
+
+def test_request_metrics_record_latency_without_raw_prompt():
+    from app.database import list_request_metrics
+
+    with TestClient(app) as client:
+        response = client.get("/health")
+        assert response.status_code == 200
+
+    rows = list_request_metrics(10)
+    health_row = next(row for row in rows if row["path"] == "/health")
+    assert health_row["status_code"] == 200
+    assert health_row["latency_ms"] >= 0
+    assert "prompt" not in health_row
