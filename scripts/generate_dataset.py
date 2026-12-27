@@ -627,10 +627,10 @@ def generate_dataset(total: int, seed: int, output_dir: Path):
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
     data_card = (
-        "# ClinicOS Synthetic Dataset v2.0.0\n\n"
+        "# ClinicOS Synthetic Dataset v2.1.0\n\n"
         "Generated from hand-authored templates and fictional names. No patient records "
         "or external datasets are used. Intended only for clinic-administration tool "
-        "routing experiments, not clinical tasks. Prompts include paraphrases, slot combinations, optional-filter combinations, missing required fields, ambiguous references, and confirmation-sensitive actions. Splits are assigned by source template "
+        "routing experiments, not clinical tasks. Prompts include paraphrases, slot combinations, optional-filter combinations, missing required fields, ambiguous references, and confirmation-sensitive actions. Dedicated held-out examples cover upcoming appointment limits and clinic-wide listing. Splits are assigned by source template "
         "group to reduce near-duplicate leakage. Run the automated quality gate and manually review examples before relying "
         "on them for final model claims. The generator and seed are recorded in manifest.json.\n"
     )
