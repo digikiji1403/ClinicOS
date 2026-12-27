@@ -239,11 +239,9 @@ _local_model = None
 
 
 def get_local_model():
-    """Return the process-wide model instance initialized by lifespan."""
-    global _local_model
+    """Return the process-wide model instance created during lifespan startup."""
     if _local_model is None:
-        from app.llm import LocalHuggingFaceModel
-        _local_model = LocalHuggingFaceModel()
+        raise RuntimeError("The local model was not initialized during application startup.")
     return _local_model
 
 
