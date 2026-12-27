@@ -70,6 +70,7 @@ app = FastAPI(
     title="ClinicOS API",
     version="0.3.0",
     description="A safe, tool-using clinic operations assistant prototype.",
+    lifespan=lifespan,
 )
 
 _default_origins = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
