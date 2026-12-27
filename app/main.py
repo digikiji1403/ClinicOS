@@ -7,6 +7,7 @@ from functools import partial
 import os
 import secrets
 from datetime import date
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,6 +20,7 @@ from app.database import (
     get_connection,
     list_audit_events,
     record_audit_event,
+    list_request_metrics,
 )
 from app.schemas import (
     AgentMessageRequest,
@@ -28,6 +30,7 @@ from app.schemas import (
 )
 from app.registry import TOOL_CONFIG
 from app.tools import ToolError
+from app.request_metrics import RequestMetricsMiddleware
 
 
 @asynccontextmanager
@@ -75,15 +78,41 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-_default_origins = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
-_allowed_origins = [
-    origin.strip()
-    for origin in os.getenv("CLINICOS_CORS_ORIGINS", _default_origins).split(",")
-    if origin.strip()
-]
-if "*" in _allowed_origins:
-    raise RuntimeError("CLINICOS_CORS_ORIGINS must list explicit origins; wildcard CORS is not allowed.")
+_default_origins = (
+    "http://localhost:5173,http://127.0.0.1:5173,"
+    "http://localhost:4173,http://127.0.0.1:4173"
+)
 
+
+def _validated_cors_origins(raw_origins: str) -> list[str]:
+    """Accept exact loopback origins or explicitly trusted HTTPS origins only."""
+    origins = []
+    for raw_origin in raw_origins.split(","):
+        origin = raw_origin.strip().rstrip("/")
+        if not origin:
+            continue
+        if origin == "*" or origin == "null":
+            raise RuntimeError("CORS requires exact origins; wildcard and null origins are forbidden.")
+        parsed = urlsplit(origin)
+        if not parsed.scheme or not parsed.hostname or parsed.username or parsed.password:
+            raise RuntimeError(f"Invalid CORS origin: {raw_origin!r}")
+        if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+            raise RuntimeError(f"CORS entries must be origins only, without paths: {raw_origin!r}")
+        hostname = parsed.hostname.lower()
+        is_loopback = hostname in {"localhost", "127.0.0.1", "::1"}
+        if is_loopback:
+            if parsed.scheme not in {"http", "https"}:
+                raise RuntimeError("Local CORS origins must use HTTP or HTTPS.")
+        elif parsed.scheme != "https":
+            raise RuntimeError("Non-local trusted CORS origins must use HTTPS.")
+        if origin not in origins:
+            origins.append(origin)
+    return origins
+
+
+_allowed_origins = _validated_cors_origins(
+    os.getenv("CLINICOS_CORS_ORIGINS", _default_origins)
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
@@ -91,11 +120,27 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+app.add_middleware(RequestMetricsMiddleware)
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "ClinicOS API", "version": "0.3.0", "model_loaded": bool(_local_model and _local_model.is_loaded)}
+    model_loaded = bool(_local_model and _local_model.is_loaded)
+    model_ready = bool(getattr(app.state, "model_ready", False) and model_loaded)
+    return {
+        "status": "ready" if model_ready else "not_ready",
+        "api_status": "ok",
+        "service": "ClinicOS API",
+        "version": "0.3.0",
+        "model_loaded": model_loaded,
+        "model_ready": model_ready,
+    }
+
+
+@app.get("/request-metrics")
+def get_request_metrics(limit: int = Query(default=100, ge=1, le=500)):
+    """Local benchmark telemetry; prompt text is never stored or returned."""
+    return {"data": list_request_metrics(limit)}
 
 
 @app.get("/tools")
